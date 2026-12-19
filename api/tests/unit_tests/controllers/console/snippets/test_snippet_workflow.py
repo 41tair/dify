@@ -1,27 +1,33 @@
 """Console snippet routes using the real composition root and scoped SQLite transactions."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from inspect import unwrap
 
 import pytest
 from flask import Flask
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import BadRequest, NotFound
+from werkzeug.exceptions import BadRequest, Forbidden, NotFound, UnprocessableEntity
+from werkzeug.local import LocalProxy
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync
 from controllers.console.snippets import snippet_workflow as routes
+from controllers.console.workspace import snippets as workspace
+from enums import DeploymentEdition
 from enums.app import AppMode
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowNodeExecutionStatus
+from libs import login
 from machinery.context import RequestContext
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
 from services.snippet.application import SnippetScope
 from services.workflow_service import WorkflowService
+from tests.helpers.unit.controllers.rbac_introspection import all_rbac_checks
 from tests.helpers.unit.model_factories import make_account, make_tenant, make_workflow
+from tests.helpers.unit.rbac_fakes import RBACDomain
 
 CONTEXT = RequestContext("request", None, "account-1", "tenant-1")
 SCOPE = SnippetScope(CONTEXT, "snippet-1")
@@ -58,16 +64,97 @@ def draft(sqlite_session: Session) -> str:
     return "draft-1"
 
 
-def test_snippet_admission_uses_workspace_and_rejects_missing_path() -> None:
-    @routes.get_snippet
-    def view(_resource: object, scope: SnippetScope, **_kwargs: object) -> SnippetScope:
-        return scope
+@pytest.fixture
+def member(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    application_service_graph: ApplicationServices,
+) -> Account:
+    """Exercise both Console entry points with the same initialized workspace member."""
+    account = make_account(tenant=make_tenant(), role=TenantAccountRole.NORMAL, timezone="UTC")
+    config_overrides(
+        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, INIT_PASSWORD="", RBAC_ENABLED=False
+    )
+    monkeypatch.setattr(login, "current_user", LocalProxy(lambda: account))
+    monkeypatch.setattr(login, "check_csrf_token", lambda *_: None)
+    monkeypatch.setattr(workspace, "application_services", lambda: application_service_graph)
+    return account
 
-    with pytest.raises(ValueError, match="missing snippet_id"):
-        view(object(), CONTEXT)
-    with pytest.raises(NotFound, match="Snippet not found"):
-        view(object(), CONTEXT._replace(active_workspace_id="foreign"), snippet_id=SCOPE.id)
-    assert view(object(), CONTEXT, snippet_id=SCOPE.id) == SCOPE
+
+@pytest.mark.usefixtures("member")
+@pytest.mark.parametrize("enabled", [False, True])
+def test_workflow_hides_snippet_before_editor_and_payload_checks(
+    app: Flask, config_overrides: Callable[..., None], rbac_domain: RBACDomain, enabled: bool
+) -> None:
+    """Deny an existing draft before validation but never reveal a missing snippet through permissions."""
+    config_overrides(RBAC_ENABLED=enabled)
+    rbac_domain.transport.response = {"allowed": False}
+    write: Callable[..., object] = routes.SnippetDraftWorkflowApi().post
+    with app.test_request_context("/draft", method="POST"), pytest.raises(NotFound):
+        write(snippet_id="missing")
+    assert not rbac_domain.transport.requests
+    with app.test_request_context("/draft", method="POST"), pytest.raises(Forbidden):
+        write(snippet_id=SCOPE.id)
+    assert [c.scene.value for c in all_rbac_checks(write)] == ["snippets_create_and_modify"]
+    if enabled:
+        assert (rbac_domain.transport.only_request.json or {}).get("scene") == "snippets_create_and_modify"
+    else:
+        assert not rbac_domain.transport.requests
+
+
+@pytest.mark.usefixtures("member")
+def test_workspace_checks_before_lookup_and_workflow_checks_after_grant(
+    app: Flask, config_overrides: Callable[..., None], rbac_domain: RBACDomain
+) -> None:
+    """Workspace deletion requires management. A granted workflow edit reaches payload validation."""
+    delete: Callable[..., object] = workspace.CustomizedSnippetDetailApi().delete
+    create: Callable[..., object] = workspace.CustomizedSnippetsApi().post
+    with app.test_request_context("/snippets", method="POST"), pytest.raises(Forbidden):
+        create()
+    config_overrides(RBAC_ENABLED=True)
+    rbac_domain.transport.response = {"allowed": False}
+    with app.test_request_context("/snippets", method="DELETE"), pytest.raises(Forbidden):
+        delete(snippet_id="missing")
+    with app.test_request_context("/snippets", method="POST"), pytest.raises(Forbidden):
+        create()
+    rbac_domain.transport.response = {"allowed": True}
+    write: Callable[..., object] = routes.SnippetDraftWorkflowApi().post
+    with app.test_request_context("/draft", method="POST"), pytest.raises(UnprocessableEntity):
+        write(snippet_id=SCOPE.id)
+    assert [(call.json or {}).get("scene") for call in rbac_domain.transport.requests] == [
+        "snippets_management",
+        "snippets_create_and_modify",
+        "snippets_create_and_modify",
+    ]
+
+
+def test_editor_only_routes_do_not_gain_rbac_checks(
+    app: Flask, member: Account, config_overrides: Callable[..., None], rbac_domain: RBACDomain
+) -> None:
+    """Draft configuration and use counting require an editor only when RBAC is disabled."""
+    config: Callable[..., object] = routes.SnippetDraftConfigApi().get
+    increment: Callable[..., object] = workspace.CustomizedSnippetUseCountIncrementApi().post
+    for view in (config, increment):
+        with app.test_request_context("/snippets"), pytest.raises(Forbidden):
+            view(snippet_id=SCOPE.id)
+    config_overrides(RBAC_ENABLED=True)
+    with app.test_request_context("/snippets"):
+        assert config(snippet_id=SCOPE.id) == {"parallel_depth_limit": 3}
+    with app.test_request_context("/snippets", method="POST"):
+        assert increment(snippet_id=SCOPE.id) == ({"result": "success", "use_count": 1}, 200)
+    assert not rbac_domain.transport.requests
+
+
+def test_snippet_admission_uses_workspace_and_rejects_missing_path(app: Flask, member: Account) -> None:
+    """History requires a scoped snippet even for a caller who needs no editor role."""
+    read: Callable[..., object] = routes.SnippetWorkflowRunsApi().get
+    with app.test_request_context("/runs"), pytest.raises(ValueError, match="missing snippet_id"):
+        read()
+    with app.test_request_context("/runs?limit=2"):
+        assert read(snippet_id=SCOPE.id) == {"data": [], "has_more": False, "limit": 2}
+    member._current_tenant = make_tenant(tenant_id="foreign")
+    with app.test_request_context("/runs"), pytest.raises(NotFound, match="Snippet not found"):
+        read(snippet_id=SCOPE.id)
 
 
 def test_draft_missing_and_invalid_graph() -> None:
@@ -140,10 +227,7 @@ def test_version_errors_distinguish_empty_draft_and_missing(draft: str) -> None:
         unwrap(api.delete)(api, SCOPE, draft)
 
 
-def test_history_and_unknown_run_contracts(app: Flask) -> None:
-    history = routes.SnippetWorkflowRunsApi()
-    with app.test_request_context("/?limit=2"):
-        assert unwrap(history.get)(history, SCOPE) == {"data": [], "has_more": False, "limit": 2}
+def test_unknown_run_contracts() -> None:
     detail = routes.SnippetWorkflowRunDetailApi()
     with pytest.raises(NotFound, match="Workflow run not found"):
         unwrap(detail.get)(detail, SCOPE, "absent")

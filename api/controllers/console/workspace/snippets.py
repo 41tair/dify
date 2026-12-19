@@ -11,13 +11,14 @@ from werkzeug.exceptions import BadRequest, NotFound
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import TextFileResponse
-from controllers.common.rbac import RBACCheck, Workspace
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.common.schema import (
     query_params_from_model,
     register_response_schema_models,
     register_schema_models,
 )
 from controllers.console import console_ns
+from controllers.console.draft_variable_admission import DRAFT_EDITOR_ROLES
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.snippets.payloads import (
     CreateSnippetPayload,
@@ -26,12 +27,7 @@ from controllers.console.snippets.payloads import (
     SnippetListQuery,
     UpdateSnippetPayload,
 )
-from controllers.console.wraps import (
-    RBACPermission,
-    edit_permission_required,
-    model_validate,
-    rbac_permission_required,
-)
+from controllers.console.wraps import model_validate
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.snippet_fields import (
@@ -48,6 +44,9 @@ from services.errors.snippet import SnippetNotFoundError
 from services.snippet.application import EmptyUpdateError, InvalidUpdateError, NewSnippet, SnippetQuery, SnippetScope
 
 logger = logging.getLogger(__name__)
+
+_MODIFY = (RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()),)
+_MANAGE = (RBACCheck(RBACPermission.SNIPPETS_MANAGE, Workspace()),)
 
 
 class SnippetImportResponse(ResponseModel):
@@ -141,9 +140,7 @@ class CustomizedSnippetsApi(Resource):
     @console_ns.expect(console_ns.models.get(CreateSnippetPayload.__name__))
     @console_ns.response(201, "Snippet created successfully", console_ns.models[SnippetResponse.__name__])
     @console_ns.response(400, "Invalid request")
-    @console_account_admission()
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES, rbac_checks=_MODIFY)
     @model_validate(CreateSnippetPayload)
     def post(self, req_data: CreateSnippetPayload, request_context: RequestContext):
         """Create a new customized snippet."""
@@ -181,9 +178,7 @@ class CustomizedSnippetDetailApi(Resource):
     @console_ns.response(200, "Snippet updated successfully", console_ns.models[SnippetResponse.__name__])
     @console_ns.response(400, "Invalid request")
     @console_ns.response(404, "Snippet not found")
-    @console_account_admission()
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES, rbac_checks=_MODIFY)
     @model_validate(UpdateSnippetPayload)
     def patch(self, req_data: UpdateSnippetPayload, request_context: RequestContext, snippet_id: str):
         """Update customized snippet."""
@@ -197,9 +192,7 @@ class CustomizedSnippetDetailApi(Resource):
     @console_ns.doc("delete_customized_snippet")
     @console_ns.response(204, "Snippet deleted successfully")
     @console_ns.response(404, "Snippet not found")
-    @console_account_admission()
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_MANAGE, Workspace()))
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES, rbac_checks=_MANAGE)
     def delete(self, request_context: RequestContext, snippet_id: str):
         """Delete customized snippet."""
         with _snippet_errors():
@@ -215,9 +208,7 @@ class CustomizedSnippetExportApi(Resource):
     @console_ns.doc(params=query_params_from_model(SnippetExportQuery))
     @console_ns.response(200, "Snippet exported successfully", console_ns.models[TextFileResponse.__name__])
     @console_ns.response(404, "Snippet not found")
-    @console_account_admission()
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES, rbac_checks=_MODIFY)
     def get(self, request_context: RequestContext, snippet_id: str):
         """Export snippet as DSL."""
         service = application_services().snippet_console
@@ -245,9 +236,7 @@ class CustomizedSnippetImportApi(Resource):
     @console_ns.response(200, "Snippet imported successfully", console_ns.models[SnippetImportResponse.__name__])
     @console_ns.response(202, "Import pending confirmation", console_ns.models[SnippetImportResponse.__name__])
     @console_ns.response(400, "Import failed", console_ns.models[SnippetImportResponse.__name__])
-    @console_account_admission()
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES, rbac_checks=_MODIFY)
     @model_validate(SnippetImportPayload)
     def post(self, req_data: SnippetImportPayload, request_context: RequestContext):
         """Import snippet from DSL."""
@@ -270,9 +259,7 @@ class CustomizedSnippetImportConfirmApi(Resource):
     @console_ns.doc(params={"import_id": "Import ID to confirm"})
     @console_ns.response(200, "Import confirmed successfully", console_ns.models[SnippetImportResponse.__name__])
     @console_ns.response(400, "Import failed", console_ns.models[SnippetImportResponse.__name__])
-    @console_account_admission()
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES, rbac_checks=_MODIFY)
     def post(self, request_context: RequestContext, import_id: str):
         """Confirm a pending snippet import."""
         result = application_services().snippet_console.transfers.confirm(request_context, import_id)
@@ -290,9 +277,7 @@ class CustomizedSnippetCheckDependenciesApi(Resource):
         console_ns.models[SnippetDependencyCheckResponse.__name__],
     )
     @console_ns.response(404, "Snippet not found")
-    @console_account_admission()
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES, rbac_checks=_MODIFY)
     def get(self, request_context: RequestContext, snippet_id: str):
         """Check dependencies for a snippet."""
         with _snippet_errors():
@@ -308,8 +293,7 @@ class CustomizedSnippetUseCountIncrementApi(Resource):
     @console_ns.doc(params={"snippet_id": "Snippet ID"})
     @console_ns.response(200, "Use count incremented successfully", console_ns.models[SnippetUseCountResponse.__name__])
     @console_ns.response(404, "Snippet not found")
-    @console_account_admission()
-    @edit_permission_required
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES)
     def post(self, request_context: RequestContext, snippet_id: str):
         """Increment snippet use count when it is inserted into a workflow."""
         with _snippet_errors():

@@ -3,15 +3,15 @@ from collections.abc import Callable
 from functools import wraps
 from typing import Any, Concatenate
 
-from flask import request
+from flask import Response, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field
-from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
+from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound
 
 from controllers.common.controller_schemas import WorkflowUpdatePayload
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import GeneratedAppResponse, SimpleResultResponse
-from controllers.common.rbac import RBACCheck, Workspace
+from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, RBACPermission, Workspace, enforce_rbac_checks
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import (
@@ -20,6 +20,7 @@ from controllers.console.app.error import (
     DraftWorkflowNotSync,
 )
 from controllers.console.app.workflow import DefaultBlockConfigsResponse
+from controllers.console.draft_variable_admission import DRAFT_EDITOR_ROLES
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.snippets.payloads import (
     SnippetDraftNodeRunPayload,
@@ -31,12 +32,8 @@ from controllers.console.snippets.payloads import (
     SnippetWorkflowListQuery,
     SnippetWorkflowRunQuery,
 )
-from controllers.console.wraps import (
-    RBACPermission,
-    edit_permission_required,
-    model_validate,
-    rbac_permission_required,
-)
+from controllers.console.wraps import model_validate
+from extensions.application_services.rbac import rbac_admission
 from extensions.ext_application_services import application_services
 from fields.workflow_run_fields import (
     WorkflowRunDetailResponse,
@@ -52,6 +49,7 @@ from fields.workflow_version_fields import (
 from libs import helper
 from libs.external_api import error_responses
 from libs.helper import TimestampField
+from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.snippet import SnippetNotFoundError
@@ -60,6 +58,8 @@ from services.snippet.application import MissingDraftError, SnippetScope, Versio
 from services.workflow.run_queries import WorkflowRunListArgs
 
 logger = logging.getLogger(__name__)
+
+_MODIFY = (RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()),)
 
 # Register Pydantic models with Swagger
 
@@ -107,24 +107,47 @@ register_response_schema_models(
 )
 
 
-def get_snippet[T, **P, R](
-    view_func: Callable[Concatenate[T, SnippetScope, P], R],
-) -> Callable[Concatenate[T, RequestContext, P], R]:
-    """Resolve the path owner before editor, RBAC and body checks. Never expose a foreign snippet."""
+def snippet_workflow_admission[T, **P, R](
+    *,
+    editor: bool,
+    rbac_checks: tuple[RBACCheck, ...] = (),
+) -> Callable[[Callable[Concatenate[T, SnippetScope, P], R]], Callable[Concatenate[T, P], R | Response]]:
+    """Resolve the workspace snippet before editor permissions and payload validation.
 
-    @wraps(view_func)
-    def decorated_view(self: T, context: RequestContext, /, *args: P.args, **kwargs: P.kwargs) -> R:
-        """Remove the raw path parameter and forward the admitted identity and scoped snippet ID."""
-        if not kwargs.get("snippet_id"):
-            raise ValueError("missing snippet_id in path parameters")
-        snippet_id = str(kwargs.pop("snippet_id"))
-        try:
-            scope = application_services().snippet_console.admit(context, snippet_id)
-            return view_func(self, scope, *args, **kwargs)
-        except SnippetNotFoundError as error:
-            raise NotFound(str(error)) from error
+    Run history needs only visibility. With RBAC enabled only explicitly declared
+    scenes are required, so editor-only operations do not acquire a new grant.
+    """
 
-    return decorated_view
+    def decorate(view: Callable[Concatenate[T, SnippetScope, P], R]) -> Callable[Concatenate[T, P], R | Response]:
+        @console_account_admission()
+        @wraps(view)
+        def admitted(self: T, context: RequestContext, /, *args: P.args, **kwargs: P.kwargs) -> R:
+            snippet_id = kwargs.pop("snippet_id", None)
+            if not snippet_id:
+                raise ValueError("missing snippet_id in path parameters")
+            try:
+                scope = application_services().snippet_console.admit(context, str(snippet_id))
+                if (
+                    editor
+                    and not rbac_admission.enabled
+                    and current_account_with_tenant().account.role not in DRAFT_EDITOR_ROLES
+                ):
+                    raise Forbidden()
+                if rbac_checks:
+                    enforce_rbac_checks(
+                        tenant_id=context.active_workspace_id,
+                        account_id=context.account_id,
+                        checks=rbac_checks,
+                    )
+                return view(self, scope, *args, **kwargs)
+            except SnippetNotFoundError as error:
+                raise NotFound(str(error)) from error
+
+        if rbac_checks:
+            setattr(admitted, RBAC_CHECKS_ATTR, rbac_checks)
+        return admitted
+
+    return decorate
 
 
 def _version_response(version: Version) -> dict[str, Any]:
@@ -144,9 +167,7 @@ class SnippetDraftWorkflowApi(Resource):
         console_ns.models[SnippetWorkflowResponse.__name__],
     )
     @console_ns.response(404, "Snippet or draft workflow not found")
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
+    @snippet_workflow_admission(editor=True)
     def get(self, snippet: SnippetScope):
         """Get draft workflow for snippet."""
         version = application_services().snippet_console.versions.version(snippet, draft=True)
@@ -163,10 +184,7 @@ class SnippetDraftWorkflowApi(Resource):
         console_ns.models[WorkflowRestoreResponse.__name__],
     )
     @console_ns.response(400, "Hash mismatch")
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @snippet_workflow_admission(editor=True, rbac_checks=_MODIFY)
     @model_validate(SnippetDraftSyncPayload)
     def post(self, req_data: SnippetDraftSyncPayload, snippet: SnippetScope):
         """Sync draft workflow for snippet."""
@@ -193,9 +211,7 @@ class SnippetDraftConfigApi(Resource):
         "Draft config retrieved successfully",
         console_ns.models[SnippetDraftConfigResponse.__name__],
     )
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
+    @snippet_workflow_admission(editor=True)
     def get(self, snippet: SnippetScope):
         """Get snippet draft workflow configuration limits."""
         return {
@@ -212,9 +228,7 @@ class SnippetPublishedWorkflowApi(Resource):
         console_ns.models[SnippetWorkflowResponse.__name__],
     )
     @console_ns.response(404, "Snippet not found")
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
+    @snippet_workflow_admission(editor=True)
     def get(self, snippet: SnippetScope):
         """Get published workflow for snippet."""
         version = application_services().snippet_console.versions.version(snippet, draft=False)
@@ -224,10 +238,7 @@ class SnippetPublishedWorkflowApi(Resource):
     @console_ns.expect(console_ns.models.get(SnippetPublishWorkflowPayload.__name__))
     @console_ns.response(200, "Workflow published successfully", console_ns.models[WorkflowPublishResponse.__name__])
     @console_ns.response(400, "No draft workflow found")
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @snippet_workflow_admission(editor=True, rbac_checks=_MODIFY)
     def post(self, snippet: SnippetScope):
         """Publish snippet workflow."""
         try:
@@ -245,9 +256,7 @@ class SnippetDefaultBlockConfigsApi(Resource):
         "Default block configs retrieved successfully",
         console_ns.models[DefaultBlockConfigsResponse.__name__],
     )
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
+    @snippet_workflow_admission(editor=True)
     def get(self, snippet: SnippetScope):
         """Get default block configurations for snippet workflow."""
         return application_services().snippet_console.execution.defaults()
@@ -264,10 +273,7 @@ class SnippetPublishedAllWorkflowApi(Resource):
         "Published workflows retrieved successfully",
         console_ns.models[SnippetWorkflowPaginationResponse.__name__],
     )
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @snippet_workflow_admission(editor=True, rbac_checks=_MODIFY)
     @model_validate(SnippetWorkflowListQuery)
     def get(self, req_data: SnippetWorkflowListQuery, snippet: SnippetScope):
         """Get all published workflow versions for snippet."""
@@ -290,10 +296,7 @@ class SnippetDraftWorkflowRestoreApi(Resource):
     @console_ns.response(200, "Workflow restored successfully", console_ns.models[WorkflowRestoreResponse.__name__])
     @console_ns.response(400, "Source workflow must be published")
     @console_ns.response(404, "Workflow not found")
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @snippet_workflow_admission(editor=True, rbac_checks=_MODIFY)
     def post(self, snippet: SnippetScope, workflow_id: str):
         """Restore a published snippet workflow version into the draft workflow."""
         try:
@@ -320,10 +323,7 @@ class SnippetWorkflowByIdApi(Resource):
     @console_ns.response(200, "Workflow updated successfully", console_ns.models[SnippetWorkflowResponse.__name__])
     @console_ns.response(400, "No valid fields to update")
     @console_ns.response(404, "Workflow not found")
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @snippet_workflow_admission(editor=True, rbac_checks=_MODIFY)
     @model_validate(WorkflowUpdatePayload)
     def patch(self, req_data: WorkflowUpdatePayload, snippet: SnippetScope, workflow_id: str):
         """Update a published snippet workflow version's display metadata."""
@@ -341,10 +341,7 @@ class SnippetWorkflowByIdApi(Resource):
     @console_ns.response(204, "Workflow deleted successfully")
     @console_ns.response(400, "Workflow is in use")
     @console_ns.response(404, "Workflow not found")
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
+    @snippet_workflow_admission(editor=True, rbac_checks=_MODIFY)
     def delete(self, snippet: SnippetScope, workflow_id: str):
         """Delete a published snippet workflow version."""
         try:
@@ -365,8 +362,7 @@ class SnippetWorkflowRunsApi(Resource):
         "Workflow runs retrieved successfully",
         console_ns.models[WorkflowRunPaginationResponse.__name__],
     )
-    @console_account_admission()
-    @get_snippet
+    @snippet_workflow_admission(editor=False)
     def get(self, snippet: SnippetScope):
         """List workflow runs for snippet."""
         query = SnippetWorkflowRunQuery.model_validate(
@@ -393,8 +389,7 @@ class SnippetWorkflowRunDetailApi(Resource):
         console_ns.models[WorkflowRunDetailResponse.__name__],
     )
     @console_ns.response(404, "Workflow run not found")
-    @console_account_admission()
-    @get_snippet
+    @snippet_workflow_admission(editor=False)
     def get(self, snippet: SnippetScope, run_id: str):
         """Get workflow run detail for snippet."""
         run = application_services().workflow_runs.get_workflow_run(
@@ -413,8 +408,7 @@ class SnippetWorkflowRunNodeExecutionsApi(Resource):
         "Node executions retrieved successfully",
         console_ns.models[WorkflowRunNodeExecutionListResponse.__name__],
     )
-    @console_account_admission()
-    @get_snippet
+    @snippet_workflow_admission(editor=False)
     def get(self, snippet: SnippetScope, run_id: str):
         """List node executions for a workflow run."""
         nodes = application_services().workflow_runs.get_workflow_run_node_executions(
@@ -435,9 +429,7 @@ class SnippetDraftNodeRunApi(Resource):
         200, "Node run completed successfully", console_ns.models[WorkflowRunNodeExecutionResponse.__name__]
     )
     @console_ns.response(404, "Snippet or draft workflow not found")
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
+    @snippet_workflow_admission(editor=True)
     @model_validate(SnippetDraftNodeRunPayload)
     def post(self, req_data: SnippetDraftNodeRunPayload, snippet: SnippetScope, node_id: str):
         """
@@ -464,8 +456,7 @@ class SnippetDraftNodeLastRunApi(Resource):
         200, "Node last run retrieved successfully", console_ns.models[WorkflowRunNodeExecutionResponse.__name__]
     )
     @console_ns.response(404, "Snippet, draft workflow, or node last run not found")
-    @console_account_admission()
-    @get_snippet
+    @snippet_workflow_admission(editor=False)
     def get(self, snippet: SnippetScope, node_id: str):
         """
         Get the last run result for a specific node in snippet draft workflow.
@@ -494,9 +485,7 @@ class SnippetDraftRunIterationNodeApi(Resource):
         console_ns.models[GeneratedAppResponse.__name__],
     )
     @console_ns.response(404, "Snippet or draft workflow not found")
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
+    @snippet_workflow_admission(editor=True)
     @model_validate(SnippetIterationNodeRunPayload)
     def post(self, req_data: SnippetIterationNodeRunPayload, snippet: SnippetScope, node_id: str):
         """
@@ -529,9 +518,7 @@ class SnippetDraftRunLoopNodeApi(Resource):
         console_ns.models[GeneratedAppResponse.__name__],
     )
     @console_ns.response(404, "Snippet or draft workflow not found")
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
+    @snippet_workflow_admission(editor=True)
     @model_validate(SnippetLoopNodeRunPayload)
     def post(self, req_data: SnippetLoopNodeRunPayload, snippet: SnippetScope, node_id: str):
         """
@@ -562,9 +549,7 @@ class SnippetDraftWorkflowRunApi(Resource):
         console_ns.models[GeneratedAppResponse.__name__],
     )
     @console_ns.response(404, "Snippet or draft workflow not found")
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
+    @snippet_workflow_admission(editor=True)
     @model_validate(SnippetDraftRunPayload)
     def post(self, req_data: SnippetDraftRunPayload, snippet: SnippetScope):
         """
@@ -590,9 +575,7 @@ class SnippetWorkflowTaskStopApi(Resource):
     @console_ns.doc("stop_snippet_workflow_task")
     @console_ns.response(200, "Task stopped successfully", console_ns.models[SimpleResultResponse.__name__])
     @console_ns.response(404, "Snippet not found")
-    @console_account_admission()
-    @get_snippet
-    @edit_permission_required
+    @snippet_workflow_admission(editor=True)
     def post(self, snippet: SnippetScope, task_id: str):
         """Stop a running or paused task belonging to this snippet."""
         application_services().snippet_console.stop(snippet, task_id)
