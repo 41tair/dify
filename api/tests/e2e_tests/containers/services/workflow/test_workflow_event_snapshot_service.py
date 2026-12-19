@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import Engine, delete
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.workflow_replay import _build_paused_snapshot_events
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
@@ -30,7 +31,6 @@ from models.model import AppMode
 from models.workflow import WorkflowPauseReason, WorkflowRun, WorkflowType
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from runtime_contracts.generation import InvokeFrom, UserFrom
-from services.workflow_event_snapshot_service import _build_paused_snapshot_events
 
 
 @dataclass(frozen=True)
@@ -94,11 +94,11 @@ def _build_resumption_context(workflow_run_id: str, form_id: str) -> WorkflowRes
     )
 
 
-def _build_workflow_run(workflow_run_id: str) -> WorkflowRun:
+def _build_workflow_run(workflow_run_id: str, tenant_id: str, app_id: str) -> WorkflowRun:
     workflow_run = WorkflowRun(
         id=workflow_run_id,
-        tenant_id=str(uuid4()),
-        app_id=str(uuid4()),
+        tenant_id=tenant_id,
+        app_id=app_id,
         workflow_id=str(uuid4()),
         type=WorkflowType.WORKFLOW,
         triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
@@ -174,7 +174,7 @@ def test_build_snapshot_events_resolves_variable_select_options(db_session_with_
 
     session_maker = sessionmaker(bind=engine, expire_on_commit=False)
     events = _build_paused_snapshot_events(
-        workflow_run=_build_workflow_run(workflow_run_id),
+        workflow_run=_build_workflow_run(workflow_run_id, test_tenant_id, test_app_id),
         node_snapshots=[],
         task_id="task-1",
         message_context=None,

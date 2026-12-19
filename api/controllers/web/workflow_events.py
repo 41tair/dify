@@ -2,31 +2,17 @@
 Web App Workflow Resume APIs.
 """
 
-import json
-from collections.abc import Generator
-
-from flask import Response, request
-from sqlalchemy.orm import sessionmaker
-
 from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.fields import EventStreamResponse
 from controllers.common.schema import register_response_schema_model
+from controllers.common.workflow_events import event_options, event_response
 from controllers.web import api, web_ns
 from controllers.web.wraps import WebApiResource
-from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
-from core.app.apps.base_app_generator import BaseAppGenerator
-from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
-from core.app.apps.message_generator import MessageGenerator
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from domain.human_input.recipients import HumanInputSurface
-from enums.creator import CreatorUserRole
-from extensions.ext_database import db
+from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
-from models.model import AppMode
-from repositories.conversation_access import may_read_conversation_run, original_run_creator
-from repositories.workflow.factory import WorkflowRepositoryFactory
+from machinery.context import AppRequestContext
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
-from services.workflow_event_snapshot_service import build_workflow_event_stream
+from services.workflow.events import RunUnavailableError, UnsupportedEventModeError
 
 register_response_schema_model(web_ns, EventStreamResponse)
 
@@ -47,93 +33,19 @@ class WorkflowEventsApi(WebApiResource):
         Requires a run owned by the current app and end user. Pending V1 forms
         expose only Web App recipient tokens; invalid ownership returns 404.
         """
-        workflow_run_id = task_id
-        session_maker = sessionmaker(db.engine)
-        repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
-        workflow_run = repo.get_workflow_run_by_id_and_tenant_id(
-            tenant_id=app_model.tenant_id,
-            run_id=workflow_run_id,
-        )
-
-        if workflow_run is None:
-            raise NotFoundError(f"WorkflowRun not found, id={workflow_run_id}")
-
-        if workflow_run.app_id != app_model.id:
-            raise NotFoundError(f"WorkflowRun not found, id={workflow_run_id}")
-
-        if workflow_run.created_by_role != CreatorUserRole.END_USER:
-            raise NotFoundError(f"WorkflowRun not created by end user, id={workflow_run_id}")
-
-        with session_maker() as access_session:
-            allowed = may_read_conversation_run(
-                access_session,
-                app_id=app_model.id,
-                user=end_user,
-                run_id=workflow_run.id,
-                original_end_user_id=workflow_run.created_by,
+        try:
+            events = application_services().workflow_events.web(
+                AppRequestContext(tenant_id=app_model.tenant_id, app_id=app_model.id),
+                actor=end_user,
+                mode=app_model.mode,
+                run_id=task_id,
+                options=event_options(),
             )
-            creator = original_run_creator(
-                access_session, tenant_id=app_model.tenant_id, app_id=app_model.id, end_user_id=workflow_run.created_by
-            )
-        if not allowed:
-            raise NotFoundError(f"WorkflowRun not owned by the current end user, id={workflow_run_id}")
-
-        if workflow_run.finished_at is not None:
-            response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
-                task_id=workflow_run.id,
-                workflow_run=workflow_run,
-                creator_user=creator,
-            )
-
-            payload = response.model_dump(mode="json")
-            payload["event"] = response.event.value
-
-            def _generate_finished_events() -> Generator[str]:
-                yield f"data: {json.dumps(payload)}\n\n"
-
-            event_generator = _generate_finished_events
-        else:
-            app_mode = AppMode.value_of(app_model.mode)
-            msg_generator = MessageGenerator()
-            generator: type[BaseAppGenerator]
-            match app_mode:
-                case AppMode.ADVANCED_CHAT:
-                    generator = AdvancedChatAppGenerator
-                case AppMode.WORKFLOW:
-                    generator = WorkflowAppGenerator
-                case _:
-                    raise InvalidArgumentError(f"cannot subscribe to workflow run, workflow_run_id={workflow_run.id}")
-
-            include_state_snapshot = request.args.get("include_state_snapshot", "false").lower() == "true"
-            continue_on_pause = request.args.get("continue_on_pause", "false").lower() == "true"
-
-            def _generate_stream_events():
-                if include_state_snapshot:
-                    return generator.convert_to_event_stream(
-                        build_workflow_event_stream(
-                            app_mode=app_mode,
-                            workflow_run=workflow_run,
-                            tenant_id=app_model.tenant_id,
-                            app_id=app_model.id,
-                            session_maker=session_maker,
-                            human_input_surface=HumanInputSurface.WEB_APP,
-                            close_on_pause=not continue_on_pause,
-                        )
-                    )
-                return generator.convert_to_event_stream(
-                    msg_generator.retrieve_events(app_mode, workflow_run.id),
-                )
-
-            event_generator = _generate_stream_events
-
-        return Response(
-            event_generator(),
-            mimetype="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-            },
-        )
+        except RunUnavailableError as error:
+            raise NotFoundError(str(error)) from None
+        except UnsupportedEventModeError:
+            raise InvalidArgumentError(f"cannot subscribe to workflow run, workflow_run_id={task_id}") from None
+        return event_response(events)
 
 
 # Register the APIs

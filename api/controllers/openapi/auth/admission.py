@@ -40,6 +40,7 @@ class AppCallerContext(AppRequestContext):
 
     caller_id: str
     caller_role: CreatorUserRole
+    app_mode: str
 
 
 @dataclass
@@ -82,6 +83,7 @@ class Admission:
             tenant_id=self.workspace.id,
             app_id=self.app.app_id,
             caller_role=self.subject.caller_role,
+            app_mode=self.app.mode,
             caller_id=self._caller.caller_id,
         )
 

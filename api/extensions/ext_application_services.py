@@ -361,6 +361,7 @@ from services.web_login_handoff import WebLoginHandoffService
 from services.web_migration_service import WebMigrationService
 from services.web_passport_service import WebPassportService
 from services.webapp_access_query_service import WebAppAccessQueryService
+from services.workflow.events import WorkflowEventService
 from services.workflow.node_output_inspector_service import NodeOutputInspectorService
 from services.workflow.run_queries import RunReader
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
@@ -502,6 +503,7 @@ class ApplicationServices:
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
     workflow_runs: WorkflowRunService
+    workflow_events: WorkflowEventService
     workflow_run_reader: RunReader
     workflow_output_inspector: NodeOutputInspectorService
     workspaces: WorkspaceServices
@@ -1215,6 +1217,7 @@ def build_application_services(
             deletion_dispatcher=dispatch_workflow_run_archive_deletion_task,
         ),
         workflow_runs=run_services.history,
+        workflow_events=run_services.events,
         workflow_run_reader=run_services.reader,
         workflow_output_inspector=run_services.inspector,
         workspaces=workspace_services,

@@ -1,234 +1,142 @@
-"""Unit tests for controllers.web.workflow_events endpoints."""
+"""Published Web run access, migration provenance and SSE behavior."""
 
-from __future__ import annotations
-
-from collections.abc import Iterator
-from datetime import datetime
-from unittest.mock import ANY, MagicMock, patch
+import json
+from collections.abc import Generator
+from dataclasses import replace
 
 import pytest
 from flask import Flask
-from sqlalchemy import Engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
-from controllers.common.errors import NotFoundError
+from adapters import workflow_replay
+from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.web.workflow_events import WorkflowEventsApi
 from domain.human_input.recipients import HumanInputSurface
+from enums.app import AppMode
 from enums.creator import CreatorUserRole
-from extensions.ext_database import db
-from graphon.enums import WorkflowExecutionStatus
-from models.enums import WorkflowRunTriggeredFrom
-from models.model import AppMode
-from models.workflow import WorkflowRun, WorkflowType
+from models.enums import ConversationFromSource, EndUserType
+from models.model import Conversation, EndUser, Message
 from tests.helpers.unit.web_passport import passport_app, passport_user
+from tests.helpers.unit.workflow_events import RUN_ID, persist_run
+
+pytestmark = pytest.mark.usefixtures("workflow_event_services")
 
 
-def _workflow_run(
-    *,
-    app_id: str = "app-1",
-    created_by_role: CreatorUserRole = CreatorUserRole.END_USER,
-    created_by: str = "eu-1",
-    finished_at: datetime | None = None,
-) -> WorkflowRun:
-    workflow_run = WorkflowRun(
-        id="run-1",
-        tenant_id="tenant-1",
-        app_id=app_id,
-        workflow_id="workflow-1",
-        type=WorkflowType.WORKFLOW,
-        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-        version="1",
-        graph='{"nodes": [], "edges": []}',
-        inputs="{}",
-        status=WorkflowExecutionStatus.SUCCEEDED if finished_at else WorkflowExecutionStatus.RUNNING,
-        outputs="{}",
-        error=None,
-        elapsed_time=0,
-        total_tokens=0,
-        total_steps=0,
-        created_by_role=created_by_role,
-        created_by=created_by,
-        finished_at=finished_at,
-    )
-    workflow_run.created_at = datetime(2024, 1, 1)
-    return workflow_run
-
-
-@pytest.fixture
-def workflow_database(app: Flask, sqlite_engine: Engine, sqlite_session: Session) -> Iterator[None]:
-    """Persist an owned run in SQLite and bind the controller to that database.
-
-    Tests use the real repository; dispose the controller's engine after use.
-    """
-    app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_engine.url
-    db.init_app(app)
-    sqlite_session.add(_workflow_run())
-    sqlite_session.commit()
-    with app.app_context():
-        try:
-            yield
-        finally:
-            db.session.remove()
-            db.engine.dispose()
-
-
-# ---------------------------------------------------------------------------
-# WorkflowEventsApi
-# ---------------------------------------------------------------------------
-class TestWorkflowEventsApi:
-    @pytest.fixture(autouse=True)
-    def history_database(self, sqlite_session_factory: sessionmaker[Session]) -> None:
-        self.history_engine = sqlite_session_factory.kw["bind"]
-
-    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
-    @patch("controllers.web.workflow_events.db")
-    def test_workflow_run_not_found(self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask) -> None:
-        mock_db.engine = self.history_engine
-        mock_repo = MagicMock()
-        mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = None
-        mock_factory.create_api_workflow_run_repository.return_value = mock_repo
-
-        with app.test_request_context("/workflow/run-1/events"):
-            with pytest.raises(NotFoundError):
-                WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
-
-    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
-    @patch("controllers.web.workflow_events.db")
-    def test_workflow_run_wrong_app(self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask) -> None:
-        mock_db.engine = self.history_engine
-        run = _workflow_run(app_id="other-app")
-        mock_repo = MagicMock()
-        mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
-        mock_factory.create_api_workflow_run_repository.return_value = mock_repo
-
-        with app.test_request_context("/workflow/run-1/events"):
-            with pytest.raises(NotFoundError):
-                WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
-
-    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
-    @patch("controllers.web.workflow_events.db")
-    def test_workflow_run_not_created_by_end_user(
-        self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask
-    ) -> None:
-        mock_db.engine = self.history_engine
-        run = _workflow_run(created_by_role=CreatorUserRole.ACCOUNT)
-        mock_repo = MagicMock()
-        mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
-        mock_factory.create_api_workflow_run_repository.return_value = mock_repo
-
-        with app.test_request_context("/workflow/run-1/events"):
-            with pytest.raises(NotFoundError):
-                WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
-
-    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
-    @patch("controllers.web.workflow_events.db")
-    def test_workflow_run_wrong_end_user(self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask) -> None:
-        mock_db.engine = self.history_engine
-        run = _workflow_run(created_by="other-user")
-        mock_repo = MagicMock()
-        mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
-        mock_factory.create_api_workflow_run_repository.return_value = mock_repo
-
-        with app.test_request_context("/workflow/run-1/events"):
-            with pytest.raises(NotFoundError):
-                WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
-
-    @patch("controllers.web.workflow_events.WorkflowResponseConverter")
-    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
-    @patch("controllers.web.workflow_events.db")
-    def test_finished_run_returns_sse_response(
-        self, mock_db: MagicMock, mock_factory: MagicMock, mock_converter: MagicMock, app: Flask
-    ) -> None:
-        mock_db.engine = self.history_engine
-        run = _workflow_run(finished_at=datetime(2024, 1, 1))
-        mock_repo = MagicMock()
-        mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
-        mock_factory.create_api_workflow_run_repository.return_value = mock_repo
-
-        finish_response = MagicMock()
-        finish_response.model_dump.return_value = {"task_id": "run-1"}
-        finish_response.event.value = "workflow_finished"
-        mock_converter.workflow_run_result_to_finish_response.return_value = finish_response
-
-        with app.test_request_context("/workflow/run-1/events"):
-            response = WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
-
-        assert response.mimetype == "text/event-stream"
-
-    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
-    @patch("controllers.web.workflow_events.db")
-    def test_snapshot_stream_can_continue_across_pauses(
-        self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        mock_db.engine = self.history_engine
-        run = _workflow_run()
-        mock_repo = MagicMock()
-        mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
-        mock_factory.create_api_workflow_run_repository.return_value = mock_repo
-
-        snapshot_calls: list[dict[str, object]] = []
-
-        def snapshot_builder(**kwargs: object) -> list[dict[str, str]]:
-            snapshot_calls.append(kwargs)
-            return [{"event": "snapshot"}]
-
-        monkeypatch.setattr("controllers.web.workflow_events.build_workflow_event_stream", snapshot_builder)
-
-        with app.test_request_context("/workflow/run-1/events?include_state_snapshot=true&continue_on_pause=true"):
-            response = WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
-
-        assert response.get_data(as_text=True) == 'data: {"event":"snapshot"}\n\n'
-        assert snapshot_calls == [
-            {
-                "app_mode": AppMode.WORKFLOW,
-                "workflow_run": run,
-                "tenant_id": "tenant-1",
-                "app_id": "app-1",
-                "session_maker": ANY,
-                "human_input_surface": HumanInputSurface.WEB_APP,
-                "close_on_pause": False,
-            }
-        ]
-
-    @pytest.mark.usefixtures("workflow_database")
-    def test_snapshot_stream_restricts_pending_forms_to_web_app_surface(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A reconnecting Web App run must not fall back to BACKSTAGE resume tokens."""
-        snapshot_calls: list[dict[str, object]] = []
-
-        def snapshot_builder(**kwargs: object) -> list[dict[str, str]]:
-            snapshot_calls.append(kwargs)
-            return [{"event": "snapshot"}]
-
-        monkeypatch.setattr("controllers.web.workflow_events.build_workflow_event_stream", snapshot_builder)
-
-        with app.test_request_context("/workflow/run-1/events?include_state_snapshot=true"):
-            response = WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
-
-        assert response.get_data(as_text=True) == 'data: {"event":"snapshot"}\n\n'
-        assert len(snapshot_calls) == 1
-        assert snapshot_calls[0]["human_input_surface"] == HumanInputSurface.WEB_APP
-        assert snapshot_calls[0]["close_on_pause"] is True
-
-    @pytest.mark.usefixtures("workflow_database")
-    def test_non_snapshot_stream_skips_snapshot_builder(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Without include_state_snapshot the legacy event path is used unchanged."""
-        snapshot_calls: list[dict[str, object]] = []
-
-        def snapshot_builder(**kwargs: object) -> list[dict[str, str]]:
-            snapshot_calls.append(kwargs)
-            return [{"event": "snapshot"}]
-
-        monkeypatch.setattr("controllers.web.workflow_events.build_workflow_event_stream", snapshot_builder)
-        monkeypatch.setattr(
-            "controllers.web.workflow_events.MessageGenerator.retrieve_events",
-            lambda *_args, **_kwargs: iter([{"event": "message"}]),
+@pytest.mark.parametrize("case", ["missing", "tenant", "app", "account", "stranger"])
+def test_hidden_run(app: Flask, sqlite_session: Session, case: str) -> None:
+    if case != "missing":
+        persist_run(
+            sqlite_session,
+            tenant_id="foreign" if case == "tenant" else "tenant-1",
+            app_id="foreign" if case == "app" else "app-1",
+            role=CreatorUserRole.ACCOUNT if case == "account" else CreatorUserRole.END_USER,
+            creator="foreign" if case == "stranger" else "eu-1",
         )
+    with app.test_request_context("/"), pytest.raises(NotFoundError) as denied:
+        WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), RUN_ID)
+    reason = {"account": "not created by end user", "stranger": "not owned by the current end user"}.get(
+        case, "not found"
+    )
+    assert denied.value.description == f"WorkflowRun {reason}, id={RUN_ID}"
 
-        with app.test_request_context("/workflow/run-1/events"):
-            response = WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
 
-        assert response.mimetype == "text/event-stream"
-        assert response.get_data(as_text=True) == 'data: {"event":"message"}\n\n'
-        assert snapshot_calls == []
+def test_migrated_conversation_replays_original_creator_only_to_current_owner(
+    app: Flask, sqlite_session: Session
+) -> None:
+    guest = EndUser(
+        id="guest", app_id="app-1", tenant_id="tenant-1", type=EndUserType.BROWSER, session_id="guest-session"
+    )
+    owner = EndUser(
+        id="eu-1",
+        app_id="app-1",
+        tenant_id="tenant-1",
+        type=EndUserType.BROWSER,
+        session_id="new-session",
+        account_id="account",
+    )
+    conversation = Conversation(
+        id="conversation",
+        app_id="app-1",
+        mode=AppMode.ADVANCED_CHAT,
+        name="Transferred",
+        from_source=ConversationFromSource.API,
+        from_end_user_id=owner.id,
+    )
+    message = Message(
+        app_id="app-1",
+        conversation_id=conversation.id,
+        workflow_run_id=RUN_ID,
+        query="Question",
+        message={},
+        answer="Answer",
+        currency="USD",
+        from_source=ConversationFromSource.API,
+        from_end_user_id=guest.id,
+    )
+    sqlite_session.add_all([guest, owner, conversation, message])
+    persist_run(sqlite_session, creator="guest", finished=True)
+    with app.test_request_context("/?include_state_snapshot=true"):
+        api = WorkflowEventsApi()
+        web = passport_app(AppMode.ADVANCED_CHAT)
+        with pytest.raises(NotFoundError):
+            api.get(web, replace(passport_user(), id="guest"), RUN_ID)
+        response = api.get(web, passport_user(), RUN_ID)
+    assert response.mimetype == "text/event-stream"
+    assert response.headers["Cache-Control"] == "no-cache"
+    assert response.headers["Connection"] == "keep-alive"
+    (frame,) = response.get_data(as_text=True).strip().split("\n\n")
+    event = json.loads(frame.removeprefix("data: "))
+    assert event["event"] == "workflow_finished"
+    assert event["data"]["created_by"] == {"id": "guest", "user": "guest-session"}
+
+
+@pytest.mark.parametrize("finished", [True, False])
+def test_web_checks_mode_only_for_active_runs(app: Flask, sqlite_session: Session, finished: bool) -> None:
+    persist_run(sqlite_session, finished=finished)
+    with app.test_request_context("/"):
+        if finished:
+            response = WorkflowEventsApi().get(passport_app(AppMode.CHAT), passport_user(), RUN_ID)
+            event = json.loads(response.get_data(as_text=True).removeprefix("data: "))
+            assert event["data"]["created_by"] == {"id": "eu-1"}
+        else:
+            with pytest.raises(InvalidArgumentError):
+                WorkflowEventsApi().get(passport_app(AppMode.CHAT), passport_user(), RUN_ID)
+
+
+@pytest.mark.parametrize("keep_open", [True, False])
+def test_snapshot_receives_web_surface_and_pause_policy(
+    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, keep_open: bool
+) -> None:
+    persist_run(sqlite_session)
+
+    def replay(**kwargs: object) -> Generator[str]:
+        assert kwargs["human_input_surface"] == HumanInputSurface.WEB_APP
+        assert kwargs["close_on_pause"] is not keep_open
+        yield "ping"
+
+    monkeypatch.setattr(workflow_replay, "build_workflow_event_stream", replay)
+    with app.test_request_context(f"/?include_state_snapshot=TRUE&continue_on_pause={keep_open}"):
+        response = WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), RUN_ID)
+    assert response.get_data(as_text=True) == "event: ping\n\n"
+
+
+def test_live_web_disconnect_closes_subscription(
+    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    persist_run(sqlite_session)
+    closed = []
+
+    def live(mode: AppMode, run_id: str, *, terminal_events: object) -> Generator[str]:
+        assert (mode, run_id, terminal_events) == (AppMode.WORKFLOW, RUN_ID, None)
+        try:
+            yield "ping"
+            pytest.fail("Disconnected client consumed another frame")
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(workflow_replay.WorkflowTopics, "retrieve_events", live)
+    with app.test_request_context("/?continue_on_pause=true"):
+        response = WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), RUN_ID)
+    assert next(response.iter_encoded()) == b"event: ping\n\n"
+    response.close()
+    assert closed == [True]

@@ -47,7 +47,11 @@ def _file_service(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 def _context() -> AppCallerContext:
     return AppCallerContext(
-        tenant_id="tenant-1", app_id="app-1", caller_id="account-1", caller_role=CreatorUserRole.ACCOUNT
+        app_mode="workflow",
+        tenant_id="tenant-1",
+        app_id="app-1",
+        caller_id="account-1",
+        caller_role=CreatorUserRole.ACCOUNT,
     )
 
 

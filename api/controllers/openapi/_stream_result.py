@@ -29,8 +29,7 @@ from services.run_job import JobStartFields
 
 SSE_MIMETYPE: Final = "text/event-stream"
 STREAM_HEADERS: Final[Mapping[str, str]] = MappingProxyType({"Cache-Control": "no-cache", "Connection": "keep-alive"})
-# A job belongs to one app and one caller, so a stream operation needs the app named in its path and the ORM
-# context that carries the caller.
+# A launching job needs the mutable run plan. A follow request only needs the admitted app and caller.
 APP_PATH_PARAM: Final = "app_id"
 # A stream operation whose path names a run follows that run instead of starting one.
 RUN_PATH_PARAM: Final = "run_id"
@@ -62,12 +61,15 @@ def check_stream_op(
     """Refuse, at import, a stream operation that could not run as a job.
 
     Postcondition: returns when the handler takes the ORM context and an ``app_id`` path parameter and no input
-    field shares a name with a job start field; raises TypeError saying which rule failed otherwise.
+    field shares a name with a job start field. A run follow operation may also take a detached app caller.
+    Invalid declarations raise TypeError before registration.
     """
     name = view.__qualname__
-    if context != JOB_CONTEXT:
+    parameters = inspect.signature(view).parameters
+    follows_run = RUN_PATH_PARAM in parameters
+    if context != JOB_CONTEXT and not (follows_run and context == "app_caller"):
         raise TypeError(f"{name} streams, so it must take the {JOB_CONTEXT!r} context: a job needs its caller")
-    if APP_PATH_PARAM not in inspect.signature(view).parameters:
+    if APP_PATH_PARAM not in parameters:
         raise TypeError(f"{name} streams, so it must take {APP_PATH_PARAM!r}: a job belongs to one app")
     taken = sorted(_input_names(query, body) & set(JOB_FIELD_HEADERS))
     if taken:

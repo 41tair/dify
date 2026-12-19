@@ -5,7 +5,9 @@ import time
 from collections.abc import Callable, Generator, Iterable
 
 from core.app.entities.task_entities import StreamEvent, StreamTopicEvent
-from libs.broadcast_channel.channel import Subscription
+from enums.app import AppMode
+from extensions.ext_redis import get_pubsub_broadcast_channel
+from libs.broadcast_channel.channel import Subscription, SupportsPreparedSubscription, Topic
 from libs.broadcast_channel.exc import SubscriptionClosedError
 
 # Internal transport signal, consumed before decoding public stream events.
@@ -56,21 +58,19 @@ def stream_topic_events(
                 if ping_interval is not None and current_time - last_ping_time >= ping_interval:
                     yield StreamEvent.PING.value
                     last_ping_time = current_time
-                continue
-
-            if msg == STREAM_COMPLETE_SIGNAL:
+            elif msg == STREAM_COMPLETE_SIGNAL:
                 return
-
-            last_msg_time = time.time()
-            last_ping_time = last_msg_time
-            decoded = json.loads(msg)
-            if isinstance(decoded, dict):
-                event: StreamTopicEvent = StreamTopicEvent(**decoded)
-                yield event
-                if event.get("event") in terminal_values:
-                    return
             else:
-                yield decoded
+                last_msg_time = time.time()
+                last_ping_time = last_msg_time
+                decoded = json.loads(msg)
+                if isinstance(decoded, dict):
+                    event: StreamTopicEvent = StreamTopicEvent(**decoded)
+                    yield event
+                    if event.get("event") in terminal_values:
+                        return
+                else:
+                    yield decoded
 
 
 def _normalize_terminal_events(terminal_events: Iterable[str | StreamEvent] | None) -> set[str]:
@@ -83,3 +83,41 @@ def _normalize_terminal_events(terminal_events: Iterable[str | StreamEvent] | No
         else:
             values.add(str(item))
     return values
+
+
+class WorkflowTopics:
+    """Use the publishing channel key and prepare a reconnect subscription before iteration."""
+
+    @staticmethod
+    def _make_channel_key(app_mode: AppMode, workflow_run_id: str) -> str:
+        return f"channel:{app_mode}:{workflow_run_id}"
+
+    @classmethod
+    def get_response_topic(cls, app_mode: AppMode, workflow_run_id: str) -> Topic:
+        key = cls._make_channel_key(app_mode, workflow_run_id)
+        return get_pubsub_broadcast_channel().topic(key)
+
+    @classmethod
+    def retrieve_events(
+        cls,
+        app_mode: AppMode,
+        workflow_run_id: str,
+        idle_timeout: float = 300,
+        ping_interval: float = 10.0,
+        on_subscribe: Callable[[], None] | None = None,
+        terminal_events: Iterable[str | StreamEvent] | None = None,
+    ) -> Generator[StreamTopicEvent | str]:
+        topic = cls.get_response_topic(app_mode, workflow_run_id)
+        subscriber = topic.as_subscriber()
+        subscription = (
+            subscriber.prepare_subscription()
+            if isinstance(subscriber, SupportsPreparedSubscription)
+            else subscriber.subscribe()
+        )
+        return stream_topic_events(
+            subscription=subscription,
+            idle_timeout=idle_timeout,
+            ping_interval=ping_interval,
+            on_subscribe=on_subscribe,
+            terminal_events=terminal_events,
+        )

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from extensions.application_services.app import AppServices
 from extensions.application_services.web_admission import build_webapp_access
+from extensions.ext_application_services import ApplicationServices
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.app.console_service import ConsoleAppService
 from services.app.export_service import AppExportService
@@ -126,3 +127,11 @@ def app_query_services(
     )
     monkeypatch.setitem(app.extensions, "application_services", services)
     return services
+
+
+@pytest.fixture
+def workflow_event_services(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bind production event admission and replay to the test's isolated SQLite database."""
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)

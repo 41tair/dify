@@ -18,10 +18,12 @@ from models.account import Account
 from models.model import EndUser
 from models.workflow import WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
+from repositories.conversation_access import may_read_conversation_run, original_run_creator
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from services.entities.passport_entities import WebPassportEndUser
 from services.workflow.run_queries import (
     NodeOutputRecord,
     RunPage,
@@ -78,6 +80,19 @@ def _user(user: EndUser | None) -> dict[str, Any] | None:
     )
 
 
+def read_replay_nodes(
+    nodes: DifyAPIWorkflowNodeExecutionRepository, run: WorkflowRun | WorkflowRunSnapshot
+) -> Sequence[WorkflowNodeExecutionSnapshot]:
+    """Read workflow-run executions only, scoped by persisted tenant, app, workflow and run IDs."""
+    return nodes.get_execution_snapshots_by_workflow_run(
+        tenant_id=run.tenant_id,
+        app_id=run.app_id,
+        workflow_id=run.workflow_id,
+        workflow_run_id=run.id,
+        triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+    )
+
+
 class WorkflowRunQueries:
     """Run reads are scoped to the admitted app. Pauses use their existing workspace-only scope."""
 
@@ -98,15 +113,30 @@ class WorkflowRunQueries:
         row = self._workflow_runs.get_workflow_run_by_id(tenant_id=scope.tenant_id, app_id=scope.app_id, run_id=run_id)
         return _snapshot(row) if row is not None else None
 
+    def web_owns_run(self, run: WorkflowRunSnapshot, actor: WebPassportEndUser) -> bool:
+        """Check live conversation ownership and guest provenance within an admitted Web app."""
+        if actor.tenant_id != run.tenant_id:
+            return False
+        with self._session_factory() as session:
+            return may_read_conversation_run(
+                session, app_id=run.app_id, user=actor, run_id=run.id, original_end_user_id=run.created_by
+            )
+
+    def event_creator(self, run: WorkflowRunSnapshot) -> Mapping[str, object]:
+        """For an authorized finish event, return only original creator fields, even after a conversation transfer."""
+        with self._session_factory() as session:
+            if run.created_by_role == CreatorUserRole.ACCOUNT:
+                return _account(session.get(Account, run.created_by)) or {"id": run.created_by}
+            creator = original_run_creator(
+                session, tenant_id=run.tenant_id, app_id=run.app_id, end_user_id=run.created_by
+            )
+            if creator is None:
+                return {"id": run.created_by}
+            return {"id": creator.id, "user": creator.session_id}
+
     def replay_nodes(self, run: WorkflowRunSnapshot) -> Sequence[WorkflowNodeExecutionSnapshot]:
         """Use the authorized run's persisted workflow and source to select replayable executions."""
-        return self._node_executions.get_execution_snapshots_by_workflow_run(
-            tenant_id=run.tenant_id,
-            app_id=run.app_id,
-            workflow_id=run.workflow_id,
-            workflow_run_id=run.id,
-            triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-        )
+        return read_replay_nodes(self._node_executions, run)
 
     def detail(self, scope: AppRequestContext, run_id: str) -> WorkflowRunSnapshot | None:
         """Resolve the stored creator only after a scoped hit. A missing creator stays absent."""

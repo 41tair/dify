@@ -20,6 +20,7 @@ from controllers.openapi._files import end_read_transaction
 from controllers.openapi._models import Hint, JobState
 from controllers.openapi._transfer import let_go_of_transfer_inputs
 from controllers.openapi.app_run import JOB_GUARDS, reply_hint, takes_reply
+from controllers.openapi.auth.admission import AppCallerContext
 from controllers.openapi.auth.context import Context
 from controllers.openapi.human_input_form import (
     OpenApiWorkflowHumanInputFormSubmitApi,
@@ -52,12 +53,16 @@ CONSOLE_FORM_NOTE: Final = (
 JOB_STATE_RESPONSE: Final = (200, JobState, "Job state")
 
 
-def job_owner(ctx: Context) -> JobOwner:
+def job_owner(ctx: Context | AppCallerContext) -> JobOwner:
     """Name the caller that owns the jobs of this request.
 
     Precondition: the guards admitted the caller for ctx.app.
     Postcondition: an owner of ctx.app that matches only this caller.
     """
+    if isinstance(ctx, AppCallerContext):
+        return JobOwner(
+            tenant_id=ctx.tenant_id, app_id=ctx.app_id, caller_role=ctx.caller_role, caller_id=ctx.caller_id
+        )
     return JobOwner(
         tenant_id=ctx.app.tenant_id,
         app_id=ctx.app.id,
@@ -171,7 +176,7 @@ def job_state_from(call: Callable[[], JobView], *, app_id: str) -> JobState:
 
 
 def start_job(
-    ctx: Context,
+    ctx: Context | AppCallerContext,
     *,
     op: str,
     fields: JobStartFields,
@@ -193,21 +198,24 @@ def start_job(
     owner = job_owner(ctx)
     opening = JobOpening(
         owner=owner,
-        mode=AppMode.value_of(ctx.app.mode),
+        mode=AppMode.value_of(ctx.app_mode if isinstance(ctx, AppCallerContext) else ctx.app.mode),
         op=op,
         idempotency_key=fields.idempotency_key,
         followed_run_id=followed_run_id,
     )
 
     def launch(plan: RunPlan | None) -> Iterable[str]:
-        ctx.run_plan = plan
+        if isinstance(ctx, Context):
+            ctx.run_plan = plan
         return handler()
 
     def after_launch() -> None:
-        end_read_transaction(ctx.session)
+        if isinstance(ctx, Context):
+            end_read_transaction(ctx.session)
         let_go_of_transfer_inputs()
 
-    end_read_transaction(ctx.session)
+    if isinstance(ctx, Context):
+        end_read_transaction(ctx.session)
     try:
         view = application_services().run_jobs.start(
             opening, launch, wait_seconds=fields.wait_seconds, after_launch=after_launch
@@ -218,7 +226,7 @@ def start_job(
         raise AppModeMismatch() from ex
     except JobNotFoundError as ex:
         raise JobNotFound() from ex
-    return job_state(view, app_id=ctx.app.id)
+    return job_state(view, app_id=owner.app_id)
 
 
 @openapi_ns.route("/apps/<string:app_id>/jobs/<string:job_id>:wait")

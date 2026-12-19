@@ -14,8 +14,8 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 import services.app_generate_service as ags_module
+from adapters.workflow_topics import WorkflowTopics
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
-from core.app.apps.message_generator import MessageGenerator
 from core.app.features.rate_limiting import rate_limit as rate_limit_module
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from domain.model_runtime.errors import AppInvokeQuotaExceededError
@@ -1455,8 +1455,8 @@ type JsonValue = str | int | float | bool | None | list[JsonValue] | dict[str, J
 
 
 def _publish_events(app_mode: AppMode, run_id: str, events: Sequence[Mapping[str, JsonValue]]) -> None:
-    # Publish events to the same topic used by MessageGenerator
-    topic = MessageGenerator.get_response_topic(app_mode, run_id)
+    # Publish events to the same topic used by WorkflowTopics
+    topic = WorkflowTopics.get_response_topic(app_mode, run_id)
     for ev in events:
         topic.publish(json.dumps(ev).encode())
 
@@ -1473,9 +1473,9 @@ class TestAppGenerateServiceStreamingIntegrationCases:
         def _get_channel() -> StreamsBroadcastChannel:
             return chan
 
-        # Patch the source and the imported aliases used by MessageGenerator / MessageBasedAppGenerator
+        # Patch the source and the imported aliases used by WorkflowTopics / MessageBasedAppGenerator
         monkeypatch.setattr("extensions.ext_redis.get_pubsub_broadcast_channel", lambda: chan)
-        monkeypatch.setattr("core.app.apps.message_generator.get_pubsub_broadcast_channel", lambda: chan)
+        monkeypatch.setattr("adapters.workflow_topics.get_pubsub_broadcast_channel", lambda: chan)
         monkeypatch.setattr("core.app.apps.message_based_app_generator.get_pubsub_broadcast_channel", lambda: chan)
         apply_config_overrides(monkeypatch, PUBSUB_REDIS_CHANNEL_TYPE="streams")
 
@@ -1492,9 +1492,9 @@ class TestAppGenerateServiceStreamingIntegrationCases:
         def _get_channel() -> BroadcastChannel:
             return chan
 
-        # Patch both the source and the imported alias used by MessageGenerator
+        # Patch both the source and the imported alias used by WorkflowTopics
         monkeypatch.setattr("extensions.ext_redis.get_pubsub_broadcast_channel", lambda: chan)
-        monkeypatch.setattr("core.app.apps.message_generator.get_pubsub_broadcast_channel", lambda: chan)
+        monkeypatch.setattr("adapters.workflow_topics.get_pubsub_broadcast_channel", lambda: chan)
         apply_config_overrides(monkeypatch, PUBSUB_REDIS_CHANNEL_TYPE="pubsub")
 
     @staticmethod
@@ -1555,7 +1555,7 @@ class TestAppGenerateServiceStreamingIntegrationCases:
         # Producer not started yet; only when subscribe happens
         assert published_order == []
 
-        gen = MessageGenerator.retrieve_events(app_mode, run_id, idle_timeout=2.0, on_subscribe=on_subscribe)
+        gen = WorkflowTopics.retrieve_events(app_mode, run_id, idle_timeout=2.0, on_subscribe=on_subscribe)
 
         received = []
         for msg in gen:

@@ -10,6 +10,7 @@ import httpx
 import pytest
 from sqlalchemy.orm import Session
 
+from adapters.workflow_topics import STREAM_COMPLETE_SIGNAL, _normalize_terminal_events, stream_topic_events
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
@@ -23,7 +24,6 @@ from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.apps.streaming_utils import STREAM_COMPLETE_SIGNAL, _normalize_terminal_events, stream_topic_events
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
 from core.app.entities.queue_entities import (
     QueueStopEvent,
@@ -274,7 +274,7 @@ def test_stream_topic_events_emits_ping_and_idle_timeout(monkeypatch: pytest.Mon
     def fake_time() -> float:
         return times.pop(0)
 
-    monkeypatch.setattr("core.app.apps.streaming_utils.time.time", fake_time)
+    monkeypatch.setattr("adapters.workflow_topics.time.time", fake_time)
 
     generator = stream_topic_events(
         subscription=subscription,

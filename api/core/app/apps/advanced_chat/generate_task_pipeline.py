@@ -12,6 +12,7 @@ from dify_trace_sdk.events import MessageCompleted
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from adapters.workflow_payloads import fetch_files_from_node_outputs
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.common.graph_runtime_state_support import GraphRuntimeStateSupport
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
@@ -483,9 +484,7 @@ class AdvancedChatAppGenerateTaskPipeline(GraphRuntimeStateSupport):
         """Handle node succeeded events."""
         # Record files if it's an answer node or end node
         if event.node_type in [BuiltinNodeTypes.ANSWER, BuiltinNodeTypes.END, BuiltinNodeTypes.LLM]:
-            self._recorded_files.extend(
-                self._workflow_response_converter.fetch_files_from_node_outputs(event.outputs or {})
-            )
+            self._recorded_files.extend(fetch_files_from_node_outputs(event.outputs or {}))
 
         # Collect terminal reasoning (separated mode) per LLM node id for persistence. This is the
         # authoritative source (outputs.reasoning_content), decoupled from the live delta stream.

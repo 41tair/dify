@@ -10,7 +10,6 @@ from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.human_input_runtime import (
@@ -18,8 +17,8 @@ from adapters.human_input_runtime import (
     resolve_human_input_pause_reason_inputs,
     resolve_variable_select_input_options,
 )
-from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
-from core.app.apps.message_generator import MessageGenerator
+from adapters.workflow_payloads import human_input_v2_required_data, workflow_finish_response
+from adapters.workflow_topics import WorkflowTopics
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
 from core.app.entities.task_entities import (
     HumanInputRequiredResponse,
@@ -34,45 +33,32 @@ from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import (
     HumanInputRequired,
-    PauseReason,
     serialize_workflow_pause_reason,
 )
-from domain.human_input.recipients import FormDisposition, HumanInputSurface
+from domain.human_input.recipients import HumanInputSurface
+from enums.app import AppMode
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from libs.broadcast_channel.exc import SubscriptionClosedError
-from libs.datetime_utils import to_utc_timestamp
-from models.human_input import HumanInputForm
-from models.model import AppMode, Message
-from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
+from models.workflow import WorkflowNodeExecutionModel, WorkflowRun
 from repositories.entities.workflow_pause import WorkflowPauseEntity
-from repositories.workflow.factory import WorkflowRepositoryFactory
-from repositories.workflow.human_input.dispositions import (
-    load_form_dispositions_by_form_id,
+from repositories.workflow.event_replay import (
+    LegacyFormSnapshot,
+    MessageContext,
+    message_context_for_run,
+    waiting_forms,
 )
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from repositories.workflow.run_queries import read_replay_nodes
 from services.app_task_service import AppTaskService
-from services.workflow.run_queries import WorkflowNodeExecutionSnapshot
+from services.workflow.events import EventOptions, LiveEvents
+from services.workflow.run_queries import RunReader, WorkflowNodeExecutionSnapshot, WorkflowRunSnapshot
 from services.workflow_pause_service import WorkflowPauseSnapshot, load_workflow_pause_snapshot
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class MessageContext:
-    conversation_id: str
-    message_id: str
-    created_at: int
-    answer: str | None = None
-
-
-@dataclass(frozen=True)
-class _LegacyFormSnapshot:
-    dispositions_by_form_id: Mapping[str, FormDisposition]
-    expiration_times_by_form_id: Mapping[str, int]
-    display_in_ui_by_form_id: Mapping[str, bool]
 
 
 @dataclass
@@ -84,10 +70,42 @@ class BufferState:
     task_id_hint: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class WorkflowEventSource:
+    """Bridge authorized snapshots to the execution runtime without retaining request state."""
+
+    sessions: sessionmaker[Session]
+    reader: RunReader
+
+    def finished(self, run: WorkflowRunSnapshot, creator: Mapping[str, object]) -> Mapping[str, object]:
+        """Build the single terminal event eagerly from the persisted result and original creator."""
+        response = workflow_finish_response(task_id=run.id, workflow_run=run, creator_user=creator)
+        return response.model_dump(mode="json")
+
+    def subscribe(
+        self, run: WorkflowRunSnapshot, mode: AppMode, surface: HumanInputSurface, options: EventOptions
+    ) -> LiveEvents:
+        """Open only the selected live or replay source after authorization, preserving each surface's pause policy."""
+        if options.include_state_snapshot:
+            return build_workflow_event_stream(
+                app_mode=mode,
+                workflow_run=run,
+                tenant_id=run.tenant_id,
+                app_id=run.app_id,
+                session_maker=self.sessions,
+                reader=self.reader,
+                human_input_surface=surface,
+                close_on_pause=not options.continue_on_pause,
+            )
+        # Plain Web reconnects retain the topic's default terminators, even when replay is opted out.
+        keep_open = surface != HumanInputSurface.WEB_APP and options.continue_on_pause
+        return WorkflowTopics.retrieve_events(mode, run.id, terminal_events=[] if keep_open else None)
+
+
 def build_workflow_event_stream(
     *,
     app_mode: AppMode,
-    workflow_run: WorkflowRun,
+    workflow_run: WorkflowRun | WorkflowRunSnapshot,
     tenant_id: str,
     app_id: str,
     session_maker: sessionmaker[Session],
@@ -96,6 +114,7 @@ def build_workflow_event_stream(
     ping_interval: float = 10.0,
     close_on_pause: bool = True,
     include_node_details: bool = False,
+    reader: RunReader | None = None,
 ) -> Generator[Mapping[str, Any] | str]:
     """Replay admitted run state for an explicit entry before forwarding live events.
 
@@ -103,32 +122,33 @@ def build_workflow_event_stream(
     are restricted by the current endpoint's surface, regardless of run origin;
     building the snapshot never changes form recipients or their tokens.
     """
-    topic = MessageGenerator.get_response_topic(app_mode, workflow_run.id)
-    workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
-    node_execution_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
+    topic = WorkflowTopics.get_response_topic(app_mode, workflow_run.id)
 
     pause_entity: WorkflowPauseEntity | None = None
+    resumption_context: WorkflowResumptionContext | None = None
     if workflow_run.status == WorkflowExecutionStatus.PAUSED:
+        workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
         try:
             pause_entity = workflow_run_repo.get_workflow_pause(workflow_run.id)
         except Exception:
             logger.exception("Failed to load workflow pause for run %s", workflow_run.id)
             pause_entity = None
 
-    resumption_context = _load_resumption_context(pause_entity)
-    if (
-        pause_entity is not None
-        and resumption_context is not None
-        and workflow_run.tenant_id == tenant_id
-        and workflow_run.app_id == app_id
-    ):
-        AppTaskService.index_workflow_pause_task(
-            workflow_run=workflow_run,
-            pause_entity=pause_entity,
-            resumption_context=resumption_context,
-            workflow_run_repo=workflow_run_repo,
-        )
+        resumption_context = _load_resumption_context(pause_entity)
+        if (
+            pause_entity is not None
+            and resumption_context is not None
+            and workflow_run.tenant_id == tenant_id
+            and workflow_run.app_id == app_id
+        ):
+            AppTaskService.index_workflow_pause_task(
+                workflow_run=workflow_run,
+                pause_entity=pause_entity,
+                resumption_context=resumption_context,
+                workflow_run_repo=workflow_run_repo,
+            )
     message_context: MessageContext | None = None
+    conversation_id = None
     if app_mode == AppMode.ADVANCED_CHAT:
         if workflow_run.status == WorkflowExecutionStatus.PAUSED:
             if resumption_context is None:
@@ -146,46 +166,25 @@ def build_workflow_event_stream(
                 raise AssertionError(
                     f"conversation_id is required for advanced-chat snapshot replay, workflow_run_id={workflow_run.id}"
                 )
-            message_context = _get_message_context_by_conversation(
-                session_maker,
-                conversation_id=generate_entity.conversation_id,
-                workflow_run_id=workflow_run.id,
-            )
-        else:
-            # Compatibility fallback for non-suspended snapshot requests. This app-scoped lookup is not optimal;
-            # a dedicated index or stronger lookup key would be preferable.
-            message_context = _get_message_context_by_app(
-                session_maker,
-                app_id=app_id,
-                workflow_run_id=workflow_run.id,
-            )
+            conversation_id = generate_entity.conversation_id
+        message_context = message_context_for_run(
+            session_maker, app_id=app_id, conversation_id=conversation_id, workflow_run_id=workflow_run.id
+        )
 
-    node_snapshots = node_execution_repo.get_execution_snapshots_by_workflow_run(
-        tenant_id=tenant_id,
-        app_id=app_id,
-        workflow_id=workflow_run.workflow_id,
-        # NOTE(QuantumGhost): for events resumption, we only care about
-        # the execution records from `WORKFLOW_RUN`.
-        #
-        # Ideally filtering with `workflow_run_id` is enough. However,
-        # due to the index of `WorkflowNodeExecution` table, we have to
-        # add a filter condition of `triggered_from` to
-        # ensure that we can utilize the index.
-        triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-        workflow_run_id=workflow_run.id,
-    )
-    # Console replay includes the same inline previews as run history. Other surfaces
-    # retain the detail-free snapshot and avoid loading internal node data.
-    node_executions = (
-        {
-            execution.node_execution_id or execution.id: execution
-            for execution in node_execution_repo.get_executions_by_workflow_run(
-                tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run.id
-            )
-        }
-        if include_node_details
-        else {}
-    )
+    node_executions = {}
+    if reader is not None and isinstance(workflow_run, WorkflowRunSnapshot):
+        node_snapshots = reader.replay_nodes(workflow_run)
+    else:
+        # Console and job workers also replay persisted runs outside public admission.
+        nodes = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
+        node_snapshots = read_replay_nodes(nodes, workflow_run)
+        if include_node_details:
+            node_executions = {
+                execution.node_execution_id or execution.id: execution
+                for execution in nodes.get_executions_by_workflow_run(
+                    tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run.id
+                )
+            }
 
     def _generate() -> Generator[Mapping[str, Any] | str]:
         # send a PING event immediately to prevent the connection staying in pending state for a long time.
@@ -247,81 +246,16 @@ def build_workflow_event_stream(
                         if current_time - last_ping_time >= ping_interval:
                             yield StreamEvent.PING.value
                             last_ping_time = current_time
-                        continue
-
-                    last_msg_time = time.time()
-                    last_ping_time = last_msg_time
-                    yield event
-                    if _is_terminal_event(event, close_on_pause=close_on_pause):
-                        return
+                    else:
+                        last_msg_time = time.time()
+                        last_ping_time = last_msg_time
+                        yield event
+                        if _is_terminal_event(event, close_on_pause=close_on_pause):
+                            return
             finally:
                 buffer_state.stop_event.set()
 
     return _generate()
-
-
-def _get_message_context_by_conversation(
-    session_maker: sessionmaker[Session],
-    *,
-    conversation_id: str,
-    workflow_run_id: str,
-) -> MessageContext | None:
-    """Look up a paused or suspended Advanced Chat snapshot message by conversation and workflow run.
-
-    Use this exact lookup after recovering ``conversation_id`` from persisted resumption context. Its predicates match
-    ``message_workflow_run_id_idx``.
-    """
-    with session_maker() as session:
-        stmt = (
-            select(Message)
-            .where(
-                Message.conversation_id == conversation_id,
-                Message.workflow_run_id == workflow_run_id,
-            )
-            .order_by(desc(Message.created_at))
-            .limit(1)
-        )
-        message = session.scalar(stmt)
-        if message is None:
-            return None
-        return _to_message_context(message)
-
-
-def _get_message_context_by_app(
-    session_maker: sessionmaker[Session],
-    *,
-    app_id: str,
-    workflow_run_id: str,
-) -> MessageContext | None:
-    """Look up a non-suspended or running Advanced Chat reconnect snapshot by app and workflow run.
-
-    This compatibility path applies only when no resumption context is expected. Its predicates match
-    ``message_app_workflow_run_idx``; selecting the latest matching message still requires ordering by creation time.
-    """
-    with session_maker() as session:
-        stmt = (
-            select(Message)
-            .where(
-                Message.app_id == app_id,
-                Message.workflow_run_id == workflow_run_id,
-            )
-            .order_by(desc(Message.created_at))
-            .limit(1)
-        )
-        message = session.scalar(stmt)
-        if message is None:
-            return None
-        return _to_message_context(message)
-
-
-def _to_message_context(message: Message) -> MessageContext:
-    created_at = int(message.created_at.timestamp()) if message.created_at else 0
-    return MessageContext(
-        conversation_id=message.conversation_id,
-        message_id=message.id,
-        created_at=created_at,
-        answer=message.answer,
-    )
 
 
 def _load_resumption_context(pause_entity: WorkflowPauseEntity | None) -> WorkflowResumptionContext | None:
@@ -356,7 +290,7 @@ def _resolve_task_id(
 
 def _build_snapshot_events(
     *,
-    workflow_run: WorkflowRun,
+    workflow_run: WorkflowRun | WorkflowRunSnapshot,
     node_snapshots: Sequence[WorkflowNodeExecutionSnapshot],
     task_id: str,
     message_context: MessageContext | None,
@@ -402,7 +336,7 @@ def _build_snapshot_events(
 
 def _build_paused_snapshot_events(
     *,
-    workflow_run: WorkflowRun,
+    workflow_run: WorkflowRun | WorkflowRunSnapshot,
     node_snapshots: Sequence[WorkflowNodeExecutionSnapshot],
     task_id: str,
     message_context: MessageContext | None,
@@ -427,24 +361,24 @@ def _build_paused_snapshot_events(
     pause_snapshot = load_workflow_pause_snapshot(
         pause_entity, session_factory=session_maker, context=resumption_context
     )
-    open_legacy_ids = {
-        reason.form_id
-        for reason in _filter_open_pause_reasons(
-            [
-                reason
-                for reason in pause_snapshot.reasons
-                if isinstance(reason, HumanInputRequired) and reason.form_version == "1"
-            ],
-            session_maker=session_maker,
-        )
-        if isinstance(reason, HumanInputRequired)
-    }
+    legacy_forms = waiting_forms(
+        session_maker,
+        tenant_id=workflow_run.tenant_id,
+        app_id=workflow_run.app_id,
+        run_id=workflow_run.id,
+        form_ids=[
+            reason.form_id
+            for reason in pause_snapshot.reasons
+            if isinstance(reason, HumanInputRequired) and reason.form_version == "1"
+        ],
+        surface=human_input_surface,
+    )
     pending_reasons = tuple(
         reason
         for reason in pause_snapshot.reasons
         if not isinstance(reason, HumanInputRequired)
         or (
-            reason.form_id in open_legacy_ids
+            reason.form_id in legacy_forms.expiration_times_by_form_id
             if reason.form_version == "1"
             else pause_snapshot.v2_forms[reason.form_id].form.status == HumanInputFormStatus.WAITING
         )
@@ -452,11 +386,6 @@ def _build_paused_snapshot_events(
     if not pending_reasons:
         return events
     pause_snapshot = replace(pause_snapshot, reasons=pending_reasons)
-    legacy_forms = _load_legacy_form_snapshot(
-        pause_snapshot,
-        session_maker=session_maker,
-        human_input_surface=human_input_surface,
-    )
     pause_events = _build_human_input_required_events(
         workflow_run_id=workflow_run.id,
         task_id=task_id,
@@ -480,7 +409,7 @@ def _build_paused_snapshot_events(
 
 def _build_workflow_started_event(
     *,
-    workflow_run: WorkflowRun,
+    workflow_run: WorkflowRun | WorkflowRunSnapshot,
     task_id: str,
 ) -> dict[str, Any]:
     response = WorkflowStartStreamResponse(
@@ -539,128 +468,43 @@ def _build_node_started_event(
     return response.model_dump(mode="json") if execution else response.to_ignore_detail_dict()
 
 
-def _filter_open_pause_reasons(
-    reasons: Sequence[PauseReason],
-    *,
-    session_maker: sessionmaker[Session] | None,
-) -> list[PauseReason]:
-    """Drop human-input reasons whose form is no longer waiting.
-
-    Submitting a form only queues the resume, so the run stays paused until a worker picks it up.
-    Replaying that form would ask again for an answer that was already given. Without a session the
-    form status is unknown, so every reason is kept.
-    """
-    form_ids = [reason.form_id for reason in reasons if isinstance(reason, HumanInputRequired)]
-    if not form_ids or session_maker is None:
-        return list(reasons)
-
-    stmt = select(HumanInputForm.id).where(
-        HumanInputForm.id.in_(form_ids),
-        HumanInputForm.status == HumanInputFormStatus.WAITING,
-    )
-    with session_maker() as session:
-        waiting_form_ids = {str(form_id) for form_id in session.scalars(stmt)}
-    return [
-        reason for reason in reasons if not isinstance(reason, HumanInputRequired) or reason.form_id in waiting_form_ids
-    ]
-
-
-def _load_legacy_form_snapshot(
-    pause_snapshot: WorkflowPauseSnapshot,
-    *,
-    session_maker: sessionmaker[Session],
-    human_input_surface: HumanInputSurface,
-) -> _LegacyFormSnapshot:
-    """Read V1 forms from the admitted pause and filter tokens for the response entry."""
-    human_input_form_ids = [
-        reason.form_id
-        for reason in pause_snapshot.reasons
-        if isinstance(reason, HumanInputRequired) and reason.form_version == "1"
-    ]
-
-    expiration_times_by_form_id: dict[str, int] = {}
-    display_in_ui_by_form_id: dict[str, bool] = {}
-    dispositions_by_form_id: dict[str, FormDisposition] = {}
-    if human_input_form_ids:
-        stmt = select(HumanInputForm.id, HumanInputForm.expiration_time, HumanInputForm.form_definition).where(
-            HumanInputForm.id.in_(human_input_form_ids)
-        )
-        with session_maker() as session:
-            for form_id, expiration_time, form_definition in session.execute(stmt):
-                expiration_times_by_form_id[str(form_id)] = to_utc_timestamp(expiration_time)
-                try:
-                    definition_payload = json.loads(form_definition) if form_definition else {}
-                except (TypeError, json.JSONDecodeError):
-                    definition_payload = {}
-                display_in_ui_by_form_id[str(form_id)] = bool(definition_payload.get("display_in_ui"))
-            dispositions_by_form_id = load_form_dispositions_by_form_id(
-                human_input_form_ids,
-                session=session,
-                surface=human_input_surface,
-            )
-
-    return _LegacyFormSnapshot(dispositions_by_form_id, expiration_times_by_form_id, display_in_ui_by_form_id)
-
-
 def _build_human_input_required_events(
     *,
     workflow_run_id: str,
     task_id: str,
     pause_snapshot: WorkflowPauseSnapshot,
-    legacy_forms: _LegacyFormSnapshot,
+    legacy_forms: LegacyFormSnapshot,
 ) -> list[dict[str, Any]]:
     reasons = pause_snapshot.reasons
     v2_forms = pause_snapshot.v2_forms
     variable_pool = pause_snapshot.runtime_state.variable_pool
     events: list[dict[str, Any]] = []
-    for reason in reasons:
-        if not isinstance(reason, HumanInputRequired):
-            continue
-
-        if reason.form_version == "2":
-            prepared = v2_forms.get(reason.form_id)
-            if prepared is not None:
-                response = HumanInputRequiredResponse(
-                    task_id=task_id,
-                    workflow_run_id=workflow_run_id,
-                    data=WorkflowResponseConverter.human_input_v2_required_data(prepared, node_id=reason.node_id),
-                )
-                events.append(response.model_dump(mode="json"))
-            continue
-
+    for reason in (item for item in reasons if isinstance(item, HumanInputRequired)):
+        data = None
         form_id = reason.form_id
-
-        expiration_time = legacy_forms.expiration_times_by_form_id.get(form_id)
-        if expiration_time is None:
-            continue
-
-        resolved_inputs = resolve_variable_select_input_options(
-            reason.inputs,
-            variable_pool=variable_pool,
-        )
-        disposition = legacy_forms.dispositions_by_form_id.get(form_id)
-
-        response = HumanInputRequiredResponse(
-            task_id=task_id,
-            workflow_run_id=workflow_run_id,
-            data=HumanInputRequiredResponse.Data(
+        if reason.form_version == "2":
+            prepared = v2_forms.get(form_id)
+            if prepared is not None:
+                data = human_input_v2_required_data(prepared, node_id=reason.node_id)
+        elif (expiration_time := legacy_forms.expiration_times_by_form_id.get(form_id)) is not None:
+            disposition = legacy_forms.dispositions_by_form_id.get(form_id)
+            data = HumanInputRequiredResponse.Data(
                 form_version=reason.form_version,
                 form_id=form_id,
                 node_id=reason.node_id,
                 node_title=reason.node_title,
                 form_content=reason.form_content,
-                inputs=resolved_inputs,
+                inputs=resolve_variable_select_input_options(reason.inputs, variable_pool=variable_pool),
                 actions=reason.actions,
                 display_in_ui=legacy_forms.display_in_ui_by_form_id.get(form_id, False),
                 form_token=disposition.form_token if disposition else None,
                 approval_channels=list(disposition.approval_channels) if disposition else [],
                 resolved_default_values=reason.resolved_default_values,
                 expiration_time=expiration_time,
-            ),
-        )
-        payload = response.model_dump(mode="json")
-        payload["event"] = response.event.value
-        events.append(payload)
+            )
+        if data is not None:
+            response = HumanInputRequiredResponse(task_id=task_id, workflow_run_id=workflow_run_id, data=data)
+            events.append(response.model_dump(mode="json"))
 
     return events
 
@@ -723,11 +567,11 @@ def _build_node_finished_event(
 
 def _build_pause_event(
     *,
-    workflow_run: WorkflowRun,
+    workflow_run: WorkflowRun | WorkflowRunSnapshot,
     workflow_run_id: str,
     task_id: str,
     pause_snapshot: WorkflowPauseSnapshot,
-    legacy_forms: _LegacyFormSnapshot,
+    legacy_forms: LegacyFormSnapshot,
 ) -> dict[str, Any]:
     state = pause_snapshot.runtime_state
     outputs = dict(WorkflowRuntimeTypeConverter().to_json_encodable(state.outputs or {}))
@@ -755,17 +599,16 @@ def _build_pause_event(
             expiration_times_by_form_id=legacy_forms.expiration_times_by_form_id,
         )
 
-    v2_forms = pause_snapshot.v2_forms
-    for reason in resolved_pause_reasons:
-        if not isinstance(reason, HumanInputRequired) or reason.form_version != "2":
-            continue
-        prepared = v2_forms.get(reason.form_id)
-        if prepared is None:
-            continue
-        presentation = WorkflowResponseConverter.human_input_v2_required_data(prepared, node_id=reason.node_id)
-        for payload in reasons:
-            if payload.get("form_id") == reason.form_id:
-                payload.update(presentation.model_dump(mode="json"))
+    presentations = {
+        reason.form_id: human_input_v2_required_data(prepared, node_id=reason.node_id)
+        for reason in resolved_pause_reasons
+        if isinstance(reason, HumanInputRequired) and reason.form_version == "2"
+        if (prepared := pause_snapshot.v2_forms.get(reason.form_id)) is not None
+    }
+    for payload in reasons:
+        form_id = payload.get("form_id")
+        if form_id in presentations:
+            payload.update(presentations[form_id].model_dump(mode="json"))
 
     response = WorkflowPauseStreamResponse(
         task_id=task_id,
@@ -808,26 +651,20 @@ def _start_buffering(subscription) -> BufferState:
         try:
             while not buffer_state.stop_event.is_set():
                 msg = subscription.receive(timeout=1)
-                if msg is None:
-                    continue
-                event = _parse_event_message(msg)
-                if event is None:
-                    continue
-                task_id = event.get("task_id")
-                if task_id and buffer_state.task_id_hint is None:
-                    buffer_state.task_id_hint = str(task_id)
-                    buffer_state.task_id_ready.set()
-                try:
-                    buffer_state.queue.put_nowait(event)
-                except queue.Full:
-                    dropped_count += 1
-                    with contextlib.suppress(queue.Empty):
-                        buffer_state.queue.get_nowait()
+                if msg is not None and (event := _parse_event_message(msg)) is not None:
+                    task_id = event.get("task_id")
+                    if task_id and buffer_state.task_id_hint is None:
+                        buffer_state.task_id_hint = str(task_id)
+                        buffer_state.task_id_ready.set()
                     try:
                         buffer_state.queue.put_nowait(event)
                     except queue.Full:
-                        continue
-                    logger.warning("Dropped buffered workflow event, total_dropped=%s", dropped_count)
+                        dropped_count += 1
+                        with contextlib.suppress(queue.Empty):
+                            buffer_state.queue.get_nowait()
+                        with contextlib.suppress(queue.Full):
+                            buffer_state.queue.put_nowait(event)
+                            logger.warning("Dropped buffered workflow event, total_dropped=%s", dropped_count)
         except SubscriptionClosedError:
             pass
         except Exception:
