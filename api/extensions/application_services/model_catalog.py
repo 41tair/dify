@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.model_catalog.agents import AgentProviderClient
 from adapters.model_catalog.runtime import PluginCatalog
-from repositories.model_catalog_repository import ModelCatalogRepository
+from repositories.model_provider.catalog import ModelCatalogRepository
 from services.model_provider.catalog import ModelCatalogService, ModelListings, VisibleCredentials
 
 # Runtime tools may run outside Flask. Only stateless provider discovery is shared.
