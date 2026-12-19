@@ -116,7 +116,6 @@ class PassportResource(Resource):
     @error_responses(ConnectionLoginRequiredError, WebLoginUnavailableHTTPError)
     @model_validate(PassportLoginPayload)
     def post(self, payload: PassportLoginPayload):
-        """Set a Web-only cookie after a successful App-bound exchange and prevent response caching."""
         app_code = request.headers.get(HEADER_NAME_APP_CODE)
         if not app_code:
             raise Unauthorized("X-App-Code header is missing.")

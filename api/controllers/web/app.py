@@ -265,7 +265,6 @@ class AppWebAuthPermission(Resource):
     )
     @web_ns.response(200, "Success", web_ns.models[BooleanResultResponse.__name__])
     def get(self):
-        """Require both App references before checking the selected Passport and returning a boolean."""
         app_code = request.headers.get(HEADER_NAME_APP_CODE)
         app_id = request.args.get("appId")
         if not app_id or not app_code:

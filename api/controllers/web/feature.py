@@ -8,7 +8,7 @@ from services.entities.feature_entities import WebSystemFeatures
 
 
 class WebSystemFeatureResponse(WebSystemFeatures):
-    """Public Web bootstrap with the Console login base URL."""
+    """Extend public bootstrap with the Web-only Account login entry point."""
 
 
 register_response_schema_models(web_ns, WebSystemFeatureResponse)
