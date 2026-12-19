@@ -154,7 +154,6 @@ class OpenApiWorkflowHumanInputFormApi(Resource):
     )
     @error_responses(HumanInputV2AlreadySubmittedError, HumanInputV2ExpiredError)
     def get(self, ctx: AppCallerContext, app_id: str, form_token: str):
-        """Read the admitted app's definition, preserving OpenAPI's distinct surface error."""
         try:
             form = application_services().human_input_forms.openapi(
                 AppRequestContext(tenant_id=ctx.tenant_id, app_id=ctx.app_id),

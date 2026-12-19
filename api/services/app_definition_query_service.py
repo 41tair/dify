@@ -25,6 +25,7 @@ from services.app.parameters import (
 )
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.revision import ConnectionRevisions
+from services.plugin.catalog_contracts import CatalogRequestError
 from services.workflow.tool_credentials import (
     ToolConnectionRequirement,
     get_tool_connection_requirements,
@@ -177,7 +178,7 @@ class AppDefinitionQueryService:
             raise ValueError("Invalid plugin asset filename.")
         try:
             return self._plugin_asset(tenant_id, plugin_unique_identifier, file_name)
-        except ValueError:
+        except (ValueError, CatalogRequestError):
             raise AppDefinitionUnavailableError() from None
 
     def _require_web_plugin(self, app_id: str, tenant_id: str, plugin_unique_identifier: str) -> None:

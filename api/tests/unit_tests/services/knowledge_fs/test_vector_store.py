@@ -325,7 +325,7 @@ class TestKnowledgeFsVectorBackendsCases:
     def es() -> EsHarness:
         scope = VectorScope.model_validate(_KNOWLEDGE_FS_VECTOR_BACKENDS_SCOPE)
         client = FakeElasticsearch()
-        client.indices.mappings = {name: es_mapping() for name in (scope.collection_name, scope.legacy_collection_name)}
+        client.indices.mappings = {name: es_mapping() for name in (scope.collection_name, scope.untyped_collection_name)}
         return ElasticsearchVectorStore(cast("Elasticsearch", client)), client
 
     @staticmethod
@@ -371,7 +371,7 @@ class TestKnowledgeFsVectorBackendsCases:
         available = {
             name: mapping
             for name, mapping in client.indices.mappings.items()
-            if names == "both" or name == (scope.legacy_collection_name if names == "legacy" else scope.collection_name)
+            if names == "both" or name == (scope.untyped_collection_name if names == "legacy" else scope.collection_name)
         }
         client.indices.mappings = available
         client.mget_result = {
@@ -625,8 +625,8 @@ class TestKnowledgeFsVectorBackendsCases:
         scope = VectorScope.model_validate(_KNOWLEDGE_FS_VECTOR_BACKENDS_SCOPE)
         available = {
             name[0].upper() + name[1:]
-            for name in (scope.collection_name, scope.legacy_collection_name)
-            if names == "both" or name == (scope.legacy_collection_name if names == "legacy" else scope.collection_name)
+            for name in (scope.collection_name, scope.untyped_collection_name)
+            if names == "both" or name == (scope.untyped_collection_name if names == "legacy" else scope.collection_name)
         }
         client.collections.existing = available
         obj = WeaviateObject(
@@ -980,7 +980,7 @@ class TestKnowledgeFsVectorStoreCases:
         original = VectorScope.model_validate(_KNOWLEDGE_FS_VECTOR_STORE_SCOPE)
         other = VectorScope.model_validate({**_KNOWLEDGE_FS_VECTOR_STORE_SCOPE, field: value})
         assert other.collection_name != original.collection_name
-        assert other.legacy_collection_name != original.legacy_collection_name
+        assert other.untyped_collection_name != original.untyped_collection_name
         assert original.collection_name.startswith("knowledgefs_v1_dense_")
         assert SPACE not in original.collection_name
 
@@ -1002,16 +1002,16 @@ class TestKnowledgeFsVectorStoreCases:
     def test_legacy_namespace_keeps_pre_rename_hash() -> None:
         # Pin the pre-rename format so compatibility cannot drift with the new one.
         scope = VectorScope.model_validate(_KNOWLEDGE_FS_VECTOR_STORE_SCOPE)
-        assert scope.legacy_collection_name == "knowledgefs_v1_488d91e70fe33beedcda4cb5e47b954dd5af7ca3"
+        assert scope.untyped_collection_name == "knowledgefs_v1_488d91e70fe33beedcda4cb5e47b954dd5af7ca3"
         assert (
             scope.collection_name
-            == "knowledgefs_v1_dense_" + scope.legacy_collection_name.removeprefix("knowledgefs_v1_")[:32]
+            == "knowledgefs_v1_dense_" + scope.untyped_collection_name.removeprefix("knowledgefs_v1_")[:32]
         )
 
     @staticmethod
     def test_legacy_and_typed_points_remain_searchable_and_deletable_together(client: QdrantClientType) -> None:
         scope = VectorScope.model_validate(_KNOWLEDGE_FS_VECTOR_STORE_SCOPE)
-        legacy = scope.legacy_collection_name
+        legacy = scope.untyped_collection_name
         current = scope.collection_name
         client.create_collection(legacy, vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE))
         points = [
@@ -1125,7 +1125,7 @@ class TestKnowledgeFsVectorStoreCases:
         native_get = client.get_collection
 
         def get_collection(name: str) -> CollectionInfo:
-            if name == VectorScope.model_validate(_KNOWLEDGE_FS_VECTOR_STORE_SCOPE).legacy_collection_name:
+            if name == VectorScope.model_validate(_KNOWLEDGE_FS_VECTOR_STORE_SCOPE).untyped_collection_name:
                 raise UnexpectedResponse(503, "unavailable", b"{}", {})
             return native_get(name)
 
@@ -1711,10 +1711,10 @@ class TestKnowledgeFsVectorStoreCases:
     ) -> None:
         scope = VectorScope.model_validate(_KNOWLEDGE_FS_VECTOR_STORE_SCOPE)
         client.create_collection(
-            scope.legacy_collection_name, vectors_config=models.VectorParams(size=2, distance="Cosine")
+            scope.untyped_collection_name, vectors_config=models.VectorParams(size=2, distance="Cosine")
         )
         client.upsert(
-            scope.legacy_collection_name,
+            scope.untyped_collection_name,
             points=[
                 models.PointStruct(id=_KNOWLEDGE_FS_VECTOR_STORE_A, vector=[3, 4]),
                 models.PointStruct(id=_KNOWLEDGE_FS_VECTOR_STORE_B, vector=[1, 0]),

@@ -28,7 +28,7 @@ class VectorScope(BaseModel):
         return f"{prefix}{self._identity_hash[: min(32, 56 - len(prefix))]}"
 
     @property
-    def legacy_collection_name(self) -> str:
+    def untyped_collection_name(self) -> str:
         """Pre-type names remain readable/deletable until their data is retired."""
         return f"knowledgefs_v1_{self._identity_hash[:40]}"
 

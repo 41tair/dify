@@ -148,7 +148,7 @@ def _execute_window(
 
     names = [payload.scope.collection_name]
     if payload.operation != "upsert":
-        names.append(payload.scope.legacy_collection_name)
+        names.append(payload.scope.untyped_collection_name)
 
     found_collection = False
     points: dict[str, dict[str, Any]] = {}
