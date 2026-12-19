@@ -6,7 +6,7 @@ exercise the real identity and app queries without substituting query services.
 """
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from http import HTTPStatus
 from uuid import uuid4
@@ -371,3 +371,39 @@ def test_statistics_use_admitted_scope_and_account_timezone(
             **({"triggered_from": WorkflowRunTriggeredFrom.APP_RUN} if workflow else {}),
         }
     ]
+
+
+@pytest.mark.parametrize("zone", [None, "Invalid/Timezone"])
+def test_statistics_handle_missing_or_unknown_timezone(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch, zone: str | None
+) -> None:
+    """Use UTC for missing profile settings and stop before aggregation for invalid zones."""
+    app_id = harness.create_app(AppMode.CHAT)
+    with harness.session_factory.begin() as session:
+        account = session.get(Account, harness.account_id)
+        assert account is not None
+        account.timezone = zone
+    calls: list[object] = []
+
+    def aggregate(**params: object) -> list[object]:
+        calls.append(params["timezone"])
+        return []
+
+    stats = harness.client.application.extensions["application_services"].app_statistics
+    monkeypatch.setattr(stats.messages, "get_daily_messages", aggregate)
+    response = harness.get(_ENDPOINTS[0], app_id)
+    assert response.status_code == (HTTPStatus.OK if zone is None else HTTPStatus.BAD_REQUEST)
+    assert calls == (["UTC"] if zone is None else [])
+
+
+def test_statistics_refuse_a_missing_account_after_admission(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second account read must not fall back to an anonymous aggregation."""
+    graph = harness.client.application.extensions["application_services"]
+    stats = replace(graph.app_statistics, get_account=lambda _account_id: None)
+    monkeypatch.setitem(
+        harness.client.application.extensions, "application_services", replace(graph, app_statistics=stats)
+    )
+    response = harness.get(_ENDPOINTS[0], harness.create_app(AppMode.CHAT))
+    assert response.status_code == HTTPStatus.UNAUTHORIZED

@@ -289,16 +289,17 @@ ORDER BY
         end_date: datetime | None,
         timezone: str,
     ) -> tuple[UserSatisfactionRateStatisticRecord, ...]:
+        """Count messages with at least one like per thousand messages, even when both sources rated one."""
         converted_created_at = convert_datetime_to_date("m.created_at")
         sql_query = f"""SELECT
     {converted_created_at} AS date,
-    COUNT(m.id) AS message_count,
-    COUNT(mf.id) AS feedback_count
+    COUNT(DISTINCT m.id) AS message_count,
+    COUNT(DISTINCT mf.message_id) AS feedback_count
 FROM
     messages m
 LEFT JOIN
     message_feedbacks mf
-    ON mf.message_id=m.id AND mf.rating='like'
+    ON mf.message_id = m.id AND mf.app_id = m.app_id AND mf.rating = 'like'
 WHERE
     m.app_id = :app_id
     AND m.invoke_from != :excluded_invoke_from"""
