@@ -11,7 +11,7 @@ from machinery.context import AppRequestContext, CallerIdentity, RequestContext
 from machinery.scope import UNRESTRICTED, scope_admits
 from models.enums import AppStatus
 from services.app.access import AppAccessFilter
-from services.app_definition_query_service import AppParameterConfig
+from services.app.definition_contracts import AppParameterConfig
 from services.entities.app_entities import SUPPORTED_APP_TYPES, AppListParams, AppRecord, AppSummary, PermittedAppsPage
 
 

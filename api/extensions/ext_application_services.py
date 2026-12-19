@@ -14,7 +14,6 @@ from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
 from core.db.session_factory import get_session_maker
 from core.plugin.impl.trigger import PluginTriggerClient
-from core.plugin.plugin_service import PluginService
 from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_manager import ToolManager
 from enums import DeploymentEdition
@@ -36,12 +35,16 @@ from extensions.application_services.agent import (
 )
 from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
 from extensions.application_services.app import (
+    AppScopedEndUserServices,
     AppServices,
     ServiceApiServices,
     build_app_api_key_service,
+    build_app_definitions,
+    build_app_scoped_end_users,
     build_app_services,
     build_service_api_services,
 )
+from extensions.application_services.app_parameters import app_parameter_limits
 from extensions.application_services.authorization_server import (
     AuthorizationServerServices,
     build_authorization_server_services,
@@ -127,13 +130,11 @@ from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfi
 from repositories.app.workflow_comment_repository import WorkflowCommentRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
-from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.app_statistic_query_repository import AppStatisticQueryRepository
 from repositories.conversation.message_file_preview_repository import MessageFilePreviewQueryRepository
 from repositories.conversation_repository import ConversationRepository
 from repositories.conversation_variable_repository import ConversationVariableRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
-from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.explore_banner_query_repository import ExploreBannerQueryRepository
 from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
@@ -201,8 +202,6 @@ from services.app_generate_service import AppGenerateService
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_details_service import AppPreviewDetails
 from services.app_preview_query_service import AppPreviewQueryService
-from services.app_scoped_end_user_query_service import AppScopedEndUserQueryService
-from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.app_site_service import AppSiteService
 from services.app_statistic_query import AppStatisticQuery
 from services.app_task_service import AppTaskControlService
@@ -222,8 +221,6 @@ from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
 from services.credentials.runtime import RuntimeCredentialService
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
-from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
-from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
 from services.end_user_connections.management import ConnectionService
 from services.end_user_connections.oauth import OAuthConnectionService
@@ -380,12 +377,6 @@ from tasks.mail_log_export_task import dispatch_log_export_email
 
 _EXTENSION_KEY = "application_services"
 _TRANSFER_TOKEN_BYTES = 32
-
-
-@dataclass(frozen=True, slots=True)
-class AppScopedEndUserServices:
-    commands: AppScopedEndUserService[EndUser]
-    queries: AppScopedEndUserQueryService
 
 
 @dataclass(frozen=True, slots=True)
@@ -602,19 +593,7 @@ def build_application_services(
     app_tasks = AppTaskControlService(redis_client=redis)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
     resource_access_tokens = build_resource_access_token_service(database_client=database_client)
-    app_definitions = AppDefinitionQueryService(
-        definitions=app_definition_repository,
-        plugin_verified=PluginService.is_plugin_verified,
-        plugin_readme=PluginService.fetch_plugin_readme,
-        plugin_asset=PluginService.extract_asset,
-        connection_revisions=PluginConnectionRevisions(
-            providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()),
-            snapshots=EndUserConnectionRepository(session_factory=database_client),
-        ),
-        builtin_icon_url_prefix=(
-            dify_config.CONSOLE_API_URL + "/console/api/workspaces/current/tool-provider/builtin/"
-        ),
-    )
+    app_definitions = build_app_definitions(database_client=database_client, definitions=app_definition_repository)
     webapp_auth_enabled = SystemFeatureService.is_webapp_auth_enabled(deployment_edition=deployment_edition)
     webapp_access_repository = WebAppAccessQueryRepository(session_factory=database_client)
     webapp_access = build_webapp_access(
@@ -728,11 +707,7 @@ def build_application_services(
         retire_workflow_agents=workflow_agent_retirement.retire_unowned,
     )
     app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval)
-    app_scoped_end_user_repository = AppScopedEndUserRepo(session_factory=database_client)
-    app_scoped_end_users = AppScopedEndUserServices(
-        commands=AppScopedEndUserService(end_users=app_scoped_end_user_repository),
-        queries=AppScopedEndUserQueryService(end_users=app_scoped_end_user_repository),
-    )
+    app_scoped_end_users = build_app_scoped_end_users(database_client=database_client)
     remote_file_service = RemoteFileService(files=file_service)
     passwords = DefaultAccountPasswordHasher()
     admission = build_web_admission(
@@ -795,9 +770,7 @@ def build_application_services(
         provider_loader=trigger_providers,
         workflow_queries=app_definition_repository,
         mark_rate_limited=apps.trigger_status.mark_tenant_triggers_rate_limited,
-        trigger_end_users=AppScopedTriggerEndUsers(
-            end_users=AppScopedEndUserService(end_users=app_scoped_end_user_repository)
-        ),
+        trigger_end_users=AppScopedTriggerEndUsers(end_users=app_scoped_end_users.commands),
     )
     workspace_services = build_workspace_services(
         database_client=database_client,
@@ -957,6 +930,7 @@ def build_application_services(
             providers=data_sources.providers,
         ),
         plugin_apps=PluginAppInvocationService(
+            parameter_limits=app_parameter_limits,
             session_factory=database_client,
             execution_driver=WorkflowRunAgg.run,
             end_users=app_scoped_end_users.commands,

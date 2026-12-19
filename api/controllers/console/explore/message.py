@@ -46,7 +46,7 @@ from libs.external_api import error_responses
 from machinery.context import RequestContext
 from models.enums import FeedbackRating
 from services.account_errors import AccountNotFoundError
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageAccount
 from services.errors.app import MoreLikeThisDisabledError
 from services.errors.app_model_config import AppModelConfigBrokenError

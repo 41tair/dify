@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
-
-from models.agent_config_entities import AppVariableConfig
+from typing import Any, Protocol
 
 
-def agent_app_variables_to_user_input_form(app_variables: Sequence[AppVariableConfig]) -> list[dict[str, Any]]:
+class AppVariable(Protocol):
+    """Only the public declaration of a variable participates in the input form."""
+
+    name: str
+    type: str
+    required: bool
+    default: Any
+
+
+def agent_app_variables_to_user_input_form(app_variables: Sequence[AppVariable]) -> list[dict[str, Any]]:
     """Project Agent Soul app variables into the legacy service-API parameter form."""
 
     user_input_form: list[dict[str, Any]] = []
@@ -24,6 +31,7 @@ def agent_app_variables_to_user_input_form(app_variables: Sequence[AppVariableCo
 
 
 def _form_type_for_agent_variable(variable_type: str) -> str:
+    """Map a declared variable type to its public form control, falling back to text."""
     normalized = variable_type.strip().lower()
     if normalized in {"number", "integer", "float"}:
         return "number"

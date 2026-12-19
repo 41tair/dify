@@ -20,7 +20,7 @@ from models import Account, App, AppMode, Conversation, EndUser, Message
 from models.enums import ConversationFromSource, EndUserType, FeedbackFromSource, FeedbackRating
 from models.model import InstalledApp, MessageFeedback
 from repositories.message_repository import MessageRepository
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageAccount, MessageActor, MessageEndUser
 from services.errors.message import FeedbackRatingRequiredError, MessageActorNotFoundError, MessageNotExistsError
 from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef

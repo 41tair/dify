@@ -30,11 +30,9 @@ from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response
 from libs.passport import PassportService
 from libs.token import extract_webapp_passport
-from services.app_definition_query_service import (
-    AppDefinitionNotPublishedError,
-    AppDefinitionUnavailableError,
-    WebAppConnectionRequirement,
-)
+from machinery.context import AppRequestContext
+from services.app.definition_contracts import AppDefinitionNotPublishedError, AppDefinitionUnavailableError
+from services.app_definition_query_service import WebAppConnectionRequirement
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.web_passport_service import WebAppAuthType
 from services.webapp_access_query_service import (
@@ -223,7 +221,9 @@ class AppMeta(WebApiResource):
     def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         """Get app meta"""
         try:
-            tool_icons = application_services().app_definitions.get_tool_icons(app_model.id)
+            tool_icons = application_services().app_definitions.get_tool_icons(
+                AppRequestContext(app_id=app_model.id, tenant_id=app_model.tenant_id)
+            )
         except AppDefinitionUnavailableError:
             raise AppUnavailableError() from None
 

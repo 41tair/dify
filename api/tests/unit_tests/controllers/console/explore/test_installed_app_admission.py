@@ -34,7 +34,7 @@ from enums.creator import CreatorUserRole
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
 from graphon.enums import WorkflowExecutionStatus
 from libs.external_api import ExternalApi
-from machinery.context import RequestContext
+from machinery.context import AppRequestContext, RequestContext
 from models import Account, App, AppMode, InstalledApp, Tenant, WorkflowRun
 from models.account import AccountStatus
 from models.enums import WorkflowRunTriggeredFrom
@@ -463,8 +463,8 @@ class _AppDefinitions:
         assert tenant_id
         return self.parameters
 
-    def get_tool_icons(self, app_id: str) -> dict[str, str]:
-        assert app_id == self.app_id
+    def get_tool_icons(self, context: AppRequestContext) -> dict[str, str]:
+        assert context.app_id == self.app_id
         return {"search": "/tools/search/icon"}
 
 

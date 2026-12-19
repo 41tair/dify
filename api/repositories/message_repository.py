@@ -30,7 +30,7 @@ from repositories.conversation_access import (
     transferred_web_message_scope,
 )
 from repositories.message_projection import snapshot_console_message, snapshot_message
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.message_entities import (
     ConsoleMessageRecord,
     MessageAccount,

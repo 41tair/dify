@@ -636,3 +636,16 @@ def test_abnormal_app_status_is_private_before_token_admission(
     assert "retired_status_marker" not in caplog.text
     assert not admission_app.logins
     assert not audio_runtime.resolutions
+
+
+@pytest.mark.parametrize(
+    "admission_app", [(AppMode.CHAT, kind, WhereisUserArg.JSON) for kind in ("app", "resource")], indirect=True
+)
+def test_app_info_logs_in_owner_once_for_both_credentials(admission_app: AdmissionApp) -> None:
+    admission_app.flask.register_blueprint(service_api_blueprint)
+    response = admission_app.flask.test_client().get(
+        "/v1/info", headers={"Authorization": f"Bearer {admission_app.token}"}
+    )
+    assert response.status_code == 200, response.data
+    assert response.get_json()["name"] == "API app"
+    assert admission_app.logins == [admission_app.account_id]

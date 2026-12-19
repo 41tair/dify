@@ -22,7 +22,7 @@ from services.entities.agent_tool_inner import AgentToolInvokeRequest, AgentTool
 from services.errors.agent_inner import AgentInnerAppNotFoundError, AgentInnerAppTenantMismatchError
 
 if TYPE_CHECKING:
-    from services.app_definition_query_service import AppRuntimeIdentity
+    from services.app.definition_contracts import AppRuntimeIdentity
     from services.entities.file_access import ToolFileMetadata
 
 

@@ -9,7 +9,7 @@ from controllers.common.errors import InternalServerError
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs.exception import BaseHTTPException
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.audio import (
     AudioInputError,

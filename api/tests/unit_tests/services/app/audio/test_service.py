@@ -36,7 +36,7 @@ from services.agent.agent_config_contracts import AgentConfigVersionMissingError
 from services.app.audio import provider_gateway as audio_provider_gateway
 from services.app.audio.contracts import AudioAppRef, AudioOutput, AudioUpload, SpeechRequest
 from services.app.audio.service import AppAudioService
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageAccount
 from services.errors.audio import NoAudioUploadedServiceError, SpeechToTextDisabledServiceError
 from tests.helpers.unit.model_factories import make_conversation

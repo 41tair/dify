@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.agent_chat.app_generator import AgentChatAppGenerator
 from core.app.apps.chat.app_generator import ChatAppGenerator
@@ -28,6 +27,7 @@ from models.model import (
 )
 from models.workflow import Workflow
 from runtime_contracts.generation import InvokeFrom
+from services.app.parameters import AppParameterLimits, get_parameters_from_feature_dict
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_execution_identity import build_workflow_execution_identity
 
@@ -51,22 +51,21 @@ class PluginAppInvocationService:
         self,
         *,
         session_factory: sessionmaker[Session],
+        parameter_limits: Callable[[], AppParameterLimits],
         execution_driver: WorkflowRunDriver,
         end_users: AppScopedEndUserProvisioner,
         knowledge_retrieval: KnowledgeRetriever,
     ) -> None:
+        """Bind the invocation dependencies and a reader for current upload limits without performing I/O."""
+        self._parameter_limits = parameter_limits
         self._sessions = session_factory
         self._execution_driver = execution_driver
         self._end_users = end_users
         self._knowledge_retrieval = knowledge_retrieval
 
     def fetch_app_info(self, app_id: str, tenant_id: str) -> Mapping:
-        """
-        Fetch app info
-        """
+        """Project the tenant's selected app config using current upload limits. Reject unavailable configs."""
         app = self._get_app(app_id, tenant_id)
-
-        """Retrieve app parameters."""
         if app.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
             workflow = self._get_workflow(app)
             if workflow is None:
@@ -84,7 +83,9 @@ class PluginAppInvocationService:
             user_input_form = features_dict.get("user_input_form", [])
 
         return {
-            "data": get_parameters_from_feature_dict(features_dict=features_dict, user_input_form=user_input_form),
+            "data": get_parameters_from_feature_dict(
+                limits=self._parameter_limits(), features_dict=features_dict, user_input_form=user_input_form
+            ),
         }
 
     @contextmanager

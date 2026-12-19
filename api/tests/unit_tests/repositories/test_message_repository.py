@@ -29,7 +29,7 @@ from models.model import (
     UploadFile,
 )
 from repositories.message_repository import MessageRepository
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.message_entities import (
     MessageAccount,
     MessageActor,

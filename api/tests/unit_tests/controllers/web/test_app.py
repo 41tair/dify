@@ -32,22 +32,21 @@ from controllers.web.error import (
     WebAppAuthRequiredError,
     WebAppNotFoundError,
 )
-from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
 from core.plugin.impl.exc import PluginDaemonBadRequestError
 from enums import WebAppAccessMode
+from extensions.application_services.app_parameters import app_parameter_limits
 from extensions.ext_application_services import ApplicationServices
 from libs.exception import BaseHTTPException
 from libs.passport import PassportService
+from machinery.context import AppRequestContext
 from models.enums import EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser
 from models.workflow import Workflow
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.web_passport_repository import web_passport_identity
-from services.app_definition_query_service import (
-    AppDefinitionNotPublishedError,
-    AppDefinitionQueryService,
-    AppDefinitionUnavailableError,
-)
+from services.app.definition_contracts import AppDefinitionNotPublishedError, AppDefinitionUnavailableError
+from services.app.parameters import get_parameters_from_feature_dict
+from services.app_definition_query_service import AppDefinitionQueryService
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.entities.passport_entities import WebPassportIdentity
 from services.webapp_access_query_service import (
@@ -120,7 +119,9 @@ class TestAppParameterApi:
         def get_web_parameters(app_id: str, tenant_id: str) -> dict[str, object]:
             calls.append((app_id, tenant_id))
             return {
-                **get_parameters_from_feature_dict(features_dict={"opening_statement": "Hello"}, user_input_form=[]),
+                **get_parameters_from_feature_dict(
+                    limits=app_parameter_limits(), features_dict={"opening_statement": "Hello"}, user_input_form=[]
+                ),
                 "connection_revision": None,
                 "requires_end_user_connections": False,
                 "connection_requirements": [],
@@ -235,8 +236,8 @@ class TestAppMeta:
     ) -> None:
         calls: list[str] = []
 
-        def get_tool_icons(app_id: str) -> dict[str, object]:
-            calls.append(app_id)
+        def get_tool_icons(context: AppRequestContext) -> dict[str, object]:
+            calls.append(context.app_id)
             return {}
 
         monkeypatch.setattr(real_application_services.app_definitions, "get_tool_icons", get_tool_icons)
@@ -254,8 +255,8 @@ class TestAppMeta:
         monkeypatch: pytest.MonkeyPatch,
         app: Flask,
     ) -> None:
-        def get_tool_icons(app_id: str) -> None:
-            _ = app_id
+        def get_tool_icons(context: AppRequestContext) -> None:
+            _ = context
             raise AppDefinitionUnavailableError
 
         monkeypatch.setattr(real_application_services.app_definitions, "get_tool_icons", get_tool_icons)
@@ -649,6 +650,7 @@ def asset_client(
             return web_passport_identity(app, user, app_code="code")
 
     definitions = AppDefinitionQueryService(
+        parameter_limits=app_parameter_limits,
         definitions=AppDefinitionQueryRepository(session_factory=asset_harness.base.sessions),
         plugin_verified=lambda *_args: False,
         plugin_readme=lambda *_args: "",

@@ -5,11 +5,12 @@ from typing import Any
 from controllers.common.fields import Parameters
 from controllers.openapi._input_schema import EMPTY_INPUT_SCHEMA, build_input_schema
 from controllers.openapi._models import AppDescribeInfo, AppDescribeResponse, AppListRow
-from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
+from extensions.application_services.app_parameters import app_parameter_limits
 from libs.helper import dump_response
 from models.model import AppMode
+from services.app.definition_contracts import AppParameterConfig
+from services.app.parameters import get_parameters_from_feature_dict
 from services.app.query_service import AppDescription, AppDiscoveryEntry
-from services.app_definition_query_service import AppParameterConfig
 
 _EMPTY_PARAMETERS: dict[str, Any] = {
     "opening_statement": None,
@@ -23,7 +24,7 @@ _EMPTY_PARAMETERS: dict[str, Any] = {
 def parameters_payload(config: AppParameterConfig) -> dict:
     """Mirrors service_api/app/app.py::AppParameterApi response body."""
     parameters = get_parameters_from_feature_dict(
-        features_dict=config.features_dict, user_input_form=config.user_input_form
+        limits=app_parameter_limits(), features_dict=config.features_dict, user_input_form=config.user_input_form
     )
     return dump_response(Parameters, parameters)
 

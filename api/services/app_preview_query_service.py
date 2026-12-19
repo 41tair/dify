@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
-from services.app_definition_query_service import AppDefinitionUnavailableError, AppSiteConfiguration
+from services.app.definition_contracts import AppDefinitionUnavailableError, AppSiteConfiguration
 
 if TYPE_CHECKING:
     from services.agent.app_composer_store import AgentComposerState

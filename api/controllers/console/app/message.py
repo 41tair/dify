@@ -44,7 +44,7 @@ from models.model import AppMode
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.app.console_service import ConsoleAppNotFoundError
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageAccount
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.message import (

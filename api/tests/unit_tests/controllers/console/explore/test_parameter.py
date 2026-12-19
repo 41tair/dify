@@ -6,8 +6,9 @@ import pytest
 
 import controllers.console.explore.parameter as module
 from controllers.console.app.error import AppUnavailableError
-from machinery.context import RequestContext
-from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
+from machinery.context import AppRequestContext, RequestContext
+from services.app.definition_contracts import AppDefinitionUnavailableError
+from services.app_definition_query_service import AppDefinitionQueryService
 from services.installed_app_access_service import InstalledAppRef
 
 _REQUEST_CONTEXT = RequestContext(
@@ -67,7 +68,9 @@ class TestExploreAppMetaApi:
             result = unwrap(module.ExploreAppMetaApi.get)(module.ExploreAppMetaApi(), _REQUEST_CONTEXT, installed_app)
 
         assert result == {"tool_icons": {"search": "/icon"}}
-        app_definitions.get_tool_icons.assert_called_once_with("app-1")
+        app_definitions.get_tool_icons.assert_called_once_with(
+            AppRequestContext(app_id="app-1", tenant_id="owner-tenant")
+        )
 
     def test_get_maps_unavailable_definition_to_app_unavailable(self) -> None:
         services, app_definitions = _application_services()

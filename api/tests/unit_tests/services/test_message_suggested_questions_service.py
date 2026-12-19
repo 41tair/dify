@@ -40,7 +40,7 @@ from models.model import AppModelConfig, EndUser, MessageFile, UploadFile
 from models.workflow import Workflow, WorkflowType
 from repositories.message_repository import MessageRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageAccount, MessageActor, MessageEndUser
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.message import (

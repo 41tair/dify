@@ -19,6 +19,7 @@ from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_WEBAPP_ACCESS_TOKEN,
 from controllers.web import app as app_controller
 from controllers.web import bp, login, passport, site, wraps
 from enums import DeploymentEdition
+from extensions.application_services.app_parameters import app_parameter_limits
 from extensions.ext_application_services import ApplicationServices
 from libs.passport import PassportService
 from machinery.logging_context import clear_request_context, get_identity_context
@@ -161,6 +162,7 @@ def _harness(
             account_passports_enabled=False,
         ),
         app_definitions=AppDefinitionQueryService(
+            parameter_limits=app_parameter_limits,
             definitions=definitions,
             plugin_verified=base_services.app_definitions._plugin_verified,
             plugin_readme=base_services.app_definitions._plugin_readme,
@@ -180,7 +182,6 @@ def _harness(
         mocker.spy(services.app_definitions, method)
         for method in (
             "get_mode",
-            "get_parameters",
             "get_public_parameters",
             "get_tool_icons",
             "get_summary",

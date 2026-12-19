@@ -36,7 +36,7 @@ from machinery.context import AppRequestContext, ServiceApiEndUserContext
 from models.enums import FeedbackRating
 from models.model import AppMode
 from services.agent.errors import AgentVersionNotFoundError
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageEndUser
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.message import (

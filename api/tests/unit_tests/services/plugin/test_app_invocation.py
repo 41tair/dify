@@ -7,6 +7,7 @@ from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
+from extensions.application_services.app_parameters import app_parameter_limits
 from models import Account, Tenant, TenantAccountJoin
 from models.enums import EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser
@@ -96,43 +97,39 @@ class TestPluginAppInvocationService:
         self.end_users = _EndUserProvisioner()
         self.knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
         self.service = PluginAppInvocationService(
+            parameter_limits=app_parameter_limits,
             session_factory=sqlite_session_factory,
             execution_driver=WorkflowRunAgg.run,
             end_users=self.end_users,
             knowledge_retrieval=self.knowledge_retrieval,
         )
 
-    def test_fetch_app_info_workflow_path(self, mocker: MockerFixture) -> None:
+    def test_fetch_app_info_workflow_path(self) -> None:
         variable = {"type": "text-input", "variable": "foo", "label": "Foo", "required": False}
         workflow = _workflow()
-        workflow.features = json.dumps({"feature": "v"})
+        workflow.features = json.dumps({"opening_statement": "Hello"})
         workflow.graph = json.dumps({"nodes": [{"data": {"type": "start", "variables": [variable]}}]})
-        app = _app(mode=AppMode.WORKFLOW)
-        mocker.patch.object(self.service, "_get_app", return_value=app)
-        mocker.patch.object(self.service, "_get_workflow", return_value=workflow)
-        mapper = mocker.patch(
-            "services.plugin.app_invocation.get_parameters_from_feature_dict",
-            return_value={"mapped": True},
-        )
+        app = _app(mode=AppMode.WORKFLOW, workflow_id=workflow.id)
+        self.session.add_all([app, workflow])
+        self.session.commit()
 
-        result = self.service.fetch_app_info("app-1", "tenant-1")
+        result = self.service.fetch_app_info(app.id, app.tenant_id)
 
-        assert result == {"data": {"mapped": True}}
-        mapper.assert_called_once_with(features_dict={"feature": "v"}, user_input_form=[{"text-input": variable}])
+        assert result["data"]["opening_statement"] == "Hello"
+        assert result["data"]["user_input_form"] == [{"text-input": variable}]
+        assert result["data"]["system_parameters"] == app_parameter_limits().system
 
-    def test_fetch_app_info_model_config_path(self, mocker: MockerFixture) -> None:
-        model_config_dict = {"user_input_form": [{"name": "bar"}], "k": "v"}
+    def test_fetch_app_info_model_config_path(self) -> None:
         app = _app(mode=AppMode.COMPLETION)
-        mocker.patch.object(self.service, "_get_app", return_value=app)
-        mocker.patch.object(self.service, "_get_app_model_config_dict", return_value=model_config_dict)
-        mocker.patch(
-            "services.plugin.app_invocation.get_parameters_from_feature_dict",
-            return_value={"mapped": True},
-        )
+        config = AppModelConfig(app_id=app.id, opening_statement="Welcome")
+        app.app_model_config_id = config.id
+        self.session.add_all([app, config])
+        self.session.commit()
 
-        result = self.service.fetch_app_info("app-1", "tenant-1")
+        result = self.service.fetch_app_info(app.id, app.tenant_id)
 
-        assert result["data"] == {"mapped": True}
+        assert result["data"]["opening_statement"] == "Welcome"
+        assert result["data"]["user_input_form"] == []
 
     @pytest.mark.parametrize(
         ("mode", "route_method"),

@@ -16,7 +16,7 @@ from models.model import AccountTrialAppRecord, TrialApp
 from repositories.trial_app_repository import TrialAppRepository
 from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_generate_service import AppGenerateService
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError

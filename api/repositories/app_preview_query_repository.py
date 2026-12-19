@@ -20,7 +20,7 @@ from repositories.agent.publish_visibility import agent_has_workflow_callable_ac
 from repositories.app_definition_query_repository import map_site_configuration
 from services.account_errors import AccountNotFoundError
 from services.agent.app_composer_store import AgentComposerSnapshotMissingError, AgentComposerState
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_preview_details_service import (
     AppPreviewAccount,
     AppPreviewAudit,

@@ -11,7 +11,7 @@ from controllers.web import site as site_module
 from controllers.web.error import WebAppNotFoundError
 from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi
-from services.app_definition_query_service import AppSiteConfiguration
+from services.app.definition_contracts import AppSiteConfiguration
 from services.entities.passport_entities import WebPassportIdentity
 from services.web_app_runtime_query_service import (
     WebAppBootstrap,

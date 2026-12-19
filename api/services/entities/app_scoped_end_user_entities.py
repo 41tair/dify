@@ -36,3 +36,7 @@ class NewAppScopedEndUser:
     is_anonymous: bool
     session_id: str
     external_user_id: str
+
+
+class AppScopedEndUserNotFoundError(Exception):
+    """Raised when an end user is not visible to the admitted app."""
