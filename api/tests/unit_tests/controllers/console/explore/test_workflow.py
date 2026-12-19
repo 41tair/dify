@@ -469,7 +469,26 @@ def test_workflow_run_revalidates_app_while_stop_uses_admission_snapshot(
     runtime.assert_usage_unchanged()
 
 
-def test_workflow_stop_sets_both_signals_in_order_without_reading_task_ownership(
+def test_workflow_stop_cannot_signal_another_accounts_run(
+    harness: _Harness, runtime: _Runtime, stop_redis: _StopRedis, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        run = session.get(WorkflowRun, "run-1")
+        assert run is not None
+        run.created_by = "00000000-0000-0000-0000-000000000002"
+
+    response = harness.app.test_client().post(_url(harness, "stop"))
+
+    _assert_json_response(response, status=200, body={"result": "success"})
+    assert stop_redis.operations == []
+    with sqlite_session_factory() as session:
+        run = session.get(WorkflowRun, "run-1")
+        assert run is not None
+        assert run.stop_requested_at is None
+    runtime.assert_usage_unchanged()
+
+
+def test_workflow_stop_sets_both_signals_in_order_without_reading_redis_ownership(
     harness: _Harness, runtime: _Runtime, stop_redis: _StopRedis
 ) -> None:
     response = harness.app.test_client().post(_url(harness, "stop"))

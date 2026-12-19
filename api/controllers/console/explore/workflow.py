@@ -117,7 +117,9 @@ class InstalledAppWorkflowTaskStopApi(Resource):
         Stop workflow task
         """
         try:
-            application_services().explore_tasks.stop_workflow(installed_app, task_id=task_id)
+            application_services().explore_tasks.stop_workflow(
+                installed_app, account_id=request_context.account_id, task_id=task_id
+            )
         except ExploreNotWorkflowError as error:
             raise NotWorkflowAppError() from error
 
