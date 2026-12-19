@@ -37,6 +37,7 @@ from services.app.audio.contracts import (
     SpeechSource,
     WebAudioAppRef,
 )
+from services.app.service_api_contracts import ServiceApiAppNotFoundError, ServiceApiAppRecord
 from services.app_definition_query_service import (
     AppDefinitionQuery,
     AppDefinitionSummary,
@@ -45,12 +46,11 @@ from services.app_definition_query_service import (
     AppRuntimeIdentity,
     AppSiteConfiguration,
     AppToolIconSource,
-    ServiceApiAppRecord,
     WebAppParameterConfig,
 )
 from services.auth.api_key_contracts import ServiceApiCredential
 from services.entities.message_entities import MessageActor
-from services.errors.app import IsDraftWorkflowError, WorkflowNotFoundError
+from services.errors.app import AppAbnormalStatusError, IsDraftWorkflowError, WorkflowNotFoundError
 from services.web_app_runtime_query_service import WebAppRuntimeRecord
 from services.workflow.entities import TriggerWorkflowSnapshot
 from services.workflow.tool_credentials import requires_end_user_connections
@@ -360,7 +360,35 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             graph=workflow.graph,
         )
 
-    @override
+    def get_service_api_identity(self, tenant_id: str | None, app_id: str | None) -> tuple[App, ServiceApiAppRecord]:
+        """Load a detached App for handlers still requiring the full runtime model.
+
+        Scope by the key's tenant when present. Historical invalid App enums must
+        produce the same generic admission error without leaking the stored value.
+        The caller must check the returned lifecycle facts before using the model.
+        """
+        if app_id is None:
+            raise ServiceApiAppNotFoundError("The app no longer exists.")
+        with self._session_factory() as session:
+            statement = select(App, Tenant.status).outerjoin(Tenant, Tenant.id == App.tenant_id).where(App.id == app_id)
+            if tenant_id is not None:
+                statement = statement.where(App.tenant_id == tenant_id)
+            try:
+                row = session.execute(statement).one_or_none()
+            except ValueError:
+                raise AppAbnormalStatusError("The app's status is abnormal.") from None
+            if row is None:
+                raise ServiceApiAppNotFoundError("The app no longer exists.")
+            app, status = row
+            return app, ServiceApiAppRecord(
+                app_id=app.id,
+                tenant_id=app.tenant_id,
+                mode=app.mode.value,
+                status=app.status.value,
+                enable_api=app.enable_api,
+                tenant_status=status.value if status is not None else None,
+            )
+
     def get_service_api_record(
         self,
         app_id: str,
@@ -415,10 +443,10 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                 workflow_graph=workflow_graph,
             )
 
-    @override
-    def get_service_api_owner_id(self, tenant_id: str) -> str | None:
+    def get_service_api_owner_id(self, tenant_id: str, *, require_unique: bool = False) -> str | None:
+        """Read an active owner or None. Login fails on multiple matches to preserve the single-owner contract."""
         with self._session_factory() as session:
-            return session.scalar(
+            statement = (
                 select(Account.id)
                 .join(TenantAccountJoin, TenantAccountJoin.account_id == Account.id)
                 .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
@@ -427,8 +455,10 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                     Tenant.status == TenantStatus.NORMAL,
                     TenantAccountJoin.role == TenantAccountRole.OWNER,
                 )
-                .limit(1)
             )
+            if require_unique:
+                return session.execute(statement).scalar_one_or_none()
+            return session.scalar(statement.limit(1))
 
     def get_runtime_identity(self, app_id: str) -> AppRuntimeIdentity | None:
         """Read the app's owner and mode without applying public admission policy.

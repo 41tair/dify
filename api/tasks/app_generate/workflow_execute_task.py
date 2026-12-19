@@ -49,10 +49,8 @@ from repositories.end_user_connection_repository import EndUserConnectionReposit
 from repositories.sqlalchemy_api_workflow_run_repository import WorkflowRunNotPausedError
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from services.app_definition_query_service import (
-    ServiceApiEndUserAuthError,
-    require_service_api_end_user_workflow_access,
-)
+from services.app.service_api_admission import require_service_api_end_user_workflow_access
+from services.app.service_api_contracts import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
 from services.end_user_connection_execution_adapters import validate_connection_execution
 from services.end_user_connections.errors import ConnectionError, ConnectionIdentityError, ConnectionRequiredError

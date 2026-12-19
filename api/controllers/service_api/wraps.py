@@ -1,4 +1,3 @@
-import logging
 from collections.abc import Callable
 from enum import StrEnum, auto
 from functools import wraps
@@ -8,7 +7,6 @@ from flask import current_app, request
 from flask_login import user_logged_in
 from flask_restx.utils import merge
 from pydantic import BaseModel
-from sqlalchemy import select
 from werkzeug.exceptions import Forbidden, Unauthorized
 
 from controllers.common.access_response import MISSING_BEARER_MESSAGE
@@ -22,31 +20,31 @@ from controllers.service_api.schema import (
     USER_REQUIRED_ATTR,
 )
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from libs.login import current_user
-from models import Account, Tenant, TenantAccountJoin, TenantStatus
-from models.model import ApiToken, EndUser
-from services.api_token_service import (
-    ApiTokenCache,
-    ApiTokenInvalidError,
-    CachedApiToken,
-    fetch_token_with_single_flight,
-    record_token_usage,
-)
-from services.app_definition_query_service import (
-    AppDefinitionUnavailableError,
+from services.api_token_service import ApiTokenInvalidError, resolve_api_token
+from services.app.service_api_admission import require_available_app
+from services.app.service_api_contracts import (
+    ServiceApiAppNotFoundError,
     ServiceApiAppRecord,
     ServiceApiEndUserAuthError,
+    ServiceApiScope,
 )
-from services.app_service import AppService
 from services.auth.api_key_contracts import ServiceApiCredential
-from services.auth.resource_access_token_contracts import is_resource_access_token
 from services.errors.app import AppAbnormalStatusError, AppApiDisabledError
 from services.errors.app_model_config import AppModelConfigBrokenError
-from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
+from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError, WorkspaceOwnerNotFoundError
 from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
 
-logger = logging.getLogger(__name__)
+
+class _TokenIdentity(Protocol):
+    id: str
+    tenant_id: str | None
+    app_id: str | None
+
+
+class _EndUserIdentity(Protocol):
+    id: str
+    external_user_id: str | None
 
 
 class _RestxDocumentedView(Protocol):
@@ -99,21 +97,13 @@ def document_app_token_contract(view_func: Callable[..., object], fetch_user_arg
     )
 
 
-def resolve_service_api_app_token() -> tuple[str | None, str | None, ServiceApiCredential]:
-    """Resolve one app scope for either token family, including older keys without a tenant."""
-    auth_token = peek_service_api_bearer_token()
-    if auth_token and is_resource_access_token(auth_token):
-        grant = application_services().resource_access_tokens.resolve_app_for_service_api(
-            token=auth_token,
-            requested_app_id=request.headers.get("X-Dify-App-ID"),
-        )
-        return (
-            grant.tenant_id,
-            next(iter(grant.app_ids)),
-            ServiceApiCredential(token_id=grant.token_id, is_resource_token=True),
-        )
-    token = validate_and_get_api_token("app")
-    return token.tenant_id, token.app_id, ServiceApiCredential(token_id=token.id, is_resource_token=False)
+def resolve_service_api_app_token() -> ServiceApiScope:
+    """Parse a bearer before resolving services. Preserve the native 401 for missing and invalid app keys."""
+    token = extract_service_api_bearer_token()
+    try:
+        return application_services().service_api.admission.resolve_scope(token, request.headers.get("X-Dify-App-ID"))
+    except ApiTokenInvalidError as error:
+        raise UnauthorizedError(str(error)) from error
 
 
 @overload
@@ -129,71 +119,45 @@ def validate_app_token[**P, R](
 def validate_app_token[**P, R](
     view: Callable[P, R] | None = None, *, fetch_user_arg: FetchUserArg | None = None
 ) -> Callable[P, R] | Callable[[Callable[P, R]], Callable[P, R]]:
+    """Preserve the original handler arguments, login signal and native errors without a request transaction."""
+
     def decorator(view_func: Callable[P, R]) -> Callable[P, R]:
         @wraps(view_func)
         def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
             with resource_access_token_errors():
                 tenant_id, app_id, credential = resolve_service_api_app_token()
-            session = db.session()
-            with session.no_autoflush:
-                try:
-                    if tenant_id is not None and app_id is not None:
-                        app_model = AppService.get_app_in_workspace(tenant_id=tenant_id, app_id=app_id, session=session)
-                    else:
-                        app_model = AppService.get_app_by_id(app_id, session=session)
-                except ValueError:
-                    # ORM-backed handlers load the entire App. Historical enum values can
-                    # fail decoding before the status check and must stay out of HTTP and logs.
-                    raise Forbidden("The app's status is abnormal.") from None
-            if not app_model:
-                raise Forbidden("The app no longer exists.")
-
-            if app_model.status != "normal":
-                raise Forbidden("The app's status is abnormal.")
-
-            if not app_model.enable_api:
-                raise Forbidden("The app's API service has been disabled.")
-
-            tenant = db.session.get(Tenant, app_model.tenant_id)
-            if tenant is None:
-                raise ValueError("Tenant does not exist.")
-            if tenant.status == TenantStatus.ARCHIVE:
-                raise Forbidden("The workspace's status is archived.")
+            services = application_services()
+            try:
+                app_model, snapshot = services.service_api.load_app_identity(tenant_id, app_id)
+                app = require_available_app(snapshot)
+            except (
+                ServiceApiAppNotFoundError,
+                AppAbnormalStatusError,
+                AppApiDisabledError,
+                WorkspaceArchivedError,
+            ) as error:
+                raise Forbidden(str(error)) from error
+            except WorkspaceNotFoundError as error:
+                raise ValueError(str(error)) from error
 
             kwargs["app_model"] = app_model
-
             if fetch_user_arg:
-                # End-user provisioning and the handler open their own sessions; the
-                # request-scoped session must not keep a pooled connection across them.
-                _release_request_session_connection()
                 kwargs["end_user"], _, _ = resolve_service_api_end_user(
-                    tenant_id=app_model.tenant_id,
-                    app_id=app_model.id,
+                    tenant_id=app.tenant_id,
+                    app_id=app.app_id,
                     credential=credential,
                     fetch_user_arg=fetch_user_arg,
                 )
             else:
-                # For service API without end-user context, ensure an Account is logged in
-                # so services relying on current_account_with_tenant() work correctly.
-                tenant_owner_info = db.session.execute(
-                    select(Tenant, Account)
-                    .join(TenantAccountJoin, Tenant.id == TenantAccountJoin.tenant_id)
-                    .join(Account, TenantAccountJoin.account_id == Account.id)
-                    .where(
-                        Tenant.id == app_model.tenant_id,
-                        TenantAccountJoin.role == "owner",
-                        Tenant.status == TenantStatus.NORMAL,
-                    )
-                ).one_or_none()
-
-                if tenant_owner_info:
-                    tenant_model, account = tenant_owner_info
-                    account.set_current_tenant_with_session(tenant_model, session=db.session())
-                    current_app.login_manager._update_request_context_with_user(account)  # type: ignore
-                    user_logged_in.send(current_app._get_current_object(), user=current_user)  # type: ignore
-                else:
+                try:
+                    owner_id = services.service_api.admission.require_owner(app.tenant_id, for_login=True)
+                except WorkspaceOwnerNotFoundError as error:
+                    raise Unauthorized(str(error)) from error
+                account = services.accounts.identity.get_account_for_workspace(owner_id, app.tenant_id)
+                if account is None:
                     raise Unauthorized("Tenant owner account not found or tenant is not active.")
-                _release_request_session_connection()
+                current_app.login_manager._update_request_context_with_user(account)  # type: ignore[attr-defined]
+                user_logged_in.send(current_app._get_current_object(), user=current_user)  # type: ignore[attr-defined]
 
             return view_func(*args, **kwargs)
 
@@ -206,29 +170,6 @@ def validate_app_token[**P, R](
         return decorator(view)
 
 
-def _release_request_session_connection() -> None:
-    """Return the request-scoped session's pooled connection while keeping its loaded rows usable.
-
-    Invariant: legacy app-token admission must not hold a pooled connection while another
-    session is opened for the same request. Each in-flight request would otherwise need two
-    connections at once, and once concurrent requests reach the pool capacity every
-    connection is held by a request waiting for a second one, so all of them time out.
-
-    Precondition: the request-scoped session holds only admission reads and no pending writes.
-    Postcondition: the session is outside a transaction and its connection is back in the
-    pool; ``App``, ``Tenant`` and ``Account`` rows loaded during admission stay attached and
-    unexpired, so handlers read them without a new query. The session's ``expire_on_commit``
-    setting is restored on success and on failure.
-    """
-    session = db.session()
-    expire_on_commit = session.expire_on_commit
-    session.expire_on_commit = False
-    try:
-        session.commit()
-    finally:
-        session.expire_on_commit = expire_on_commit
-
-
 def resolve_service_api_end_user[M](
     *,
     tenant_id: str | None,
@@ -236,7 +177,7 @@ def resolve_service_api_end_user[M](
     credential: ServiceApiCredential,
     fetch_user_arg: FetchUserArg,
     parse: Callable[[], M] | None = None,
-) -> tuple[EndUser, M | None, ServiceApiAppRecord]:
+) -> tuple[_EndUserIdentity, M | None, ServiceApiAppRecord]:
     """Run policy before reading input and finish validation before provisioning.
 
     A workflow can be republished during a slow upload. Reauthorize it after
@@ -278,13 +219,14 @@ def admit_service_api_app(
     for_end_user: bool = False,
     credential: ServiceApiCredential | None = None,
 ) -> ServiceApiAppRecord:
+    """Translate a scoped app or publication check into this surface's documented errors before login."""
     try:
-        return application_services().app_definitions.get_service_api_app(
+        return application_services().service_api.admission.get_service_api_app(
             app_id, tenant_id=tenant_id, for_end_user=for_end_user, credential=credential
         )
     except AppModelConfigBrokenError:
         raise http_errors.AppUnavailableError() from None
-    except AppDefinitionUnavailableError as error:
+    except ServiceApiAppNotFoundError as error:
         raise http_errors.AppNotFoundError() from error
     except AppAbnormalStatusError as error:
         raise http_errors.AppAbnormalStatusError() from error
@@ -298,7 +240,7 @@ def admit_service_api_app(
         raise Forbidden(str(error)) from error
 
 
-def provision_service_api_end_user(*, tenant_id: str, app_id: str, user_id: str | None) -> EndUser:
+def provision_service_api_end_user(*, tenant_id: str, app_id: str, user_id: str | None) -> _EndUserIdentity:
     """Provision and attach the caller only after policy and input validation succeed."""
     end_user = application_services().app_scoped_end_users.commands.get_or_create_end_user(tenant_id, app_id, user_id)
     current_app.login_manager._update_request_context_with_user(end_user)  # type: ignore
@@ -306,7 +248,7 @@ def provision_service_api_end_user(*, tenant_id: str, app_id: str, user_id: str 
     return end_user
 
 
-def check_knowledge_rate_limit(api_token: ApiToken | CachedApiToken) -> None:
+def check_knowledge_rate_limit(api_token: _TokenIdentity) -> None:
     """Enforce the cloud knowledge request limit for the token's workspace."""
     if api_token.tenant_id is None:
         raise UnauthorizedError("Tenant id is required for this token.")
@@ -316,32 +258,10 @@ def check_knowledge_rate_limit(api_token: ApiToken | CachedApiToken) -> None:
         raise Forbidden(str(error)) from error
 
 
-def validate_and_get_api_token(scope: str | None = None) -> ApiToken | CachedApiToken:
-    """
-    Validate and get API token with Redis caching.
-
-    This function uses a two-tier approach:
-    1. First checks Redis cache for the token
-    2. If not cached, queries database and caches the result
-
-    The last_used_at field is updated asynchronously via Celery task
-    to avoid blocking the request.
-    """
-    auth_token = extract_service_api_bearer_token()
-
-    # Try to get token from cache first
-    # Returns a CachedApiToken (plain Python object), not a SQLAlchemy model
-    cached_token = ApiTokenCache.get(auth_token, scope)
-    if cached_token is not None:
-        logger.debug("Token validation served from cache for scope: %s", scope)
-        # Record usage in Redis for later batch update (no Celery task per request)
-        record_token_usage(auth_token, scope)
-        return cached_token
-
-    # Cache miss - use Redis lock for single-flight mode
-    # This ensures only one request queries DB for the same token concurrently
+def validate_and_get_api_token(scope: str | None = None) -> _TokenIdentity:
+    """Validate a bearer for the requested scope or preserve the native unauthorized response."""
     try:
-        return fetch_token_with_single_flight(auth_token, scope)
+        return resolve_api_token(extract_service_api_bearer_token(), scope)
     except ApiTokenInvalidError as error:
         raise UnauthorizedError(str(error)) from error
 

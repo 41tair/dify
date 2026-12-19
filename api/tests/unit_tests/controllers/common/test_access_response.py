@@ -29,6 +29,7 @@ from controllers.common.access_response import (
 from controllers.mcp import mcp
 from controllers.service_api.flask_admission import DatasetApiResource
 from extensions import ext_request_logging
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_redis import RedisClientWrapper
 from libs.external_api import ExternalApi
 from machinery.context import RequestContext
@@ -119,13 +120,13 @@ def token_client(http_app: Flask, mocker: MockerFixture) -> TokenClient:
 
     other_api.add_resource(OtherResource, "/info")
     http_app.register_blueprint(other)
-    cache_get = mocker.patch.object(token_wraps.ApiTokenCache, "get", return_value=None)
+    cache_get = mocker.patch.object(token_service.ApiTokenCache, "get", return_value=None)
     fetch = mocker.patch.object(
-        token_wraps,
+        token_service,
         "fetch_token_with_single_flight",
         side_effect=token_service.ApiTokenInvalidError("Access token is invalid"),
     )
-    usage = mocker.patch.object(token_wraps, "record_token_usage")
+    usage = mocker.patch.object(token_service, "record_token_usage")
     return http_app.test_client(), cache_get, fetch, usage
 
 
@@ -185,9 +186,12 @@ def test_invalid_token_database_path_does_not_record_usage(http_app: Flask, mock
 
 @pytest.fixture
 def uncached_token_client(
-    http_app: Flask, redis_transport: tuple[RedisClientWrapper, MagicMock]
+    http_app: Flask,
+    application_service_graph: ApplicationServices,
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> Iterator[tuple[FlaskClient, MagicMock]]:
     """Run real token lookup and error translation, replacing only Redis network dispatch."""
+    http_app.extensions["application_services"] = application_service_graph
     redis, commands = redis_transport
 
     def execute(command: str, *_args: object, **_kwargs: object) -> bool | None:

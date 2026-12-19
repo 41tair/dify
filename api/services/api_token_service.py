@@ -18,6 +18,8 @@ from extensions.ext_database import db
 from extensions.ext_redis import redis_client, redis_fallback
 from libs.datetime_utils import naive_utc_now
 from models.model import ApiToken
+from services.app.service_api_contracts import ServiceApiScope
+from services.auth.api_key_contracts import ServiceApiCredential
 
 logger = logging.getLogger(__name__)
 
@@ -330,6 +332,22 @@ def get_effective_token_last_used_at(
 # ---------------------------------------------------------------------
 
 
+def resolve_app_key(token: str) -> ServiceApiScope:
+    """Resolve a parsed app key or raise ApiTokenInvalidError. Never pass its secret into admission state."""
+    key = resolve_api_token(token, "app")
+    return ServiceApiScope(key.tenant_id, key.app_id, ServiceApiCredential(token_id=key.id, is_resource_token=False))
+
+
+def resolve_api_token(auth_token: str, scope: str | None) -> ApiToken | CachedApiToken:
+    """Record a cache hit or let the single-flight reader validate the credential and handle usage on a miss."""
+    cached = ApiTokenCache.get(auth_token, scope)
+    if cached is None:
+        return fetch_token_with_single_flight(auth_token, scope)
+    logger.debug("Token validation served from cache for scope: %s", scope)
+    record_token_usage(auth_token, scope)
+    return cached
+
+
 def query_token_from_db(auth_token: str, scope: str | None) -> ApiToken:
     """
     Query API token from database and cache the result.
@@ -340,13 +358,14 @@ def query_token_from_db(auth_token: str, scope: str | None) -> ApiToken:
         stmt = select(ApiToken).where(ApiToken.token == auth_token, ApiToken.type == scope)
         api_token = session.scalar(stmt)
 
-        if not api_token:
-            ApiTokenCache.set(auth_token, scope, None)
-            raise ApiTokenInvalidError("Access token is invalid")
+    # Return the read connection before Redis I/O.
+    if not api_token:
+        ApiTokenCache.set(auth_token, scope, None)
+        raise ApiTokenInvalidError("Access token is invalid")
 
-        ApiTokenCache.set(auth_token, scope, api_token)
-        record_token_usage(auth_token, scope)
-        return api_token
+    ApiTokenCache.set(auth_token, scope, api_token)
+    record_token_usage(auth_token, scope)
+    return api_token
 
 
 def fetch_token_with_single_flight(auth_token: str, scope: str | None) -> ApiToken | CachedApiToken:

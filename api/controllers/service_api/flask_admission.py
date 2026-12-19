@@ -35,7 +35,7 @@ from machinery.context import (
     ServiceApiAccountRequestContext,
     ServiceApiEndUserContext,
 )
-from services.app_definition_query_service import ServiceApiAppRecord
+from services.app.service_api_contracts import ServiceApiAppRecord
 from services.auth.api_key_contracts import ServiceApiCredential
 from services.auth.resource_access_token_contracts import (
     ResourceAccessTokenForbiddenError,
@@ -44,6 +44,7 @@ from services.auth.resource_access_token_contracts import (
     ResourceAccessTokenNotFoundError,
     is_resource_access_token,
 )
+from services.errors.workspace import WorkspaceOwnerNotFoundError
 from services.knowledge.admission.application import DatasetAdmissionIdentityError, DatasetAdmissionPolicy
 from services.knowledge.admission.limits import KnowledgeApiLimitsError, KnowledgeApiVectorSpaceUnavailableError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
@@ -285,10 +286,11 @@ def service_api_account_admission[T, **P, R](
 
 
 def _require_service_api_owner(tenant_id: str) -> str:
-    account_id = application_services().app_definitions.get_service_api_owner_id(tenant_id)
-    if account_id is None:
-        raise UnauthorizedError("Tenant owner account not found or tenant is not active.")
-    return account_id
+    """Translate an admitted workspace's missing owner to the Service API 401 without logging in."""
+    try:
+        return application_services().service_api.admission.require_owner(tenant_id)
+    except WorkspaceOwnerNotFoundError as error:
+        raise UnauthorizedError(str(error)) from error
 
 
 def _admit_service_api_app() -> ServiceApiAppRecord:

@@ -59,7 +59,7 @@ from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from models.model import App, AppMode, EndUser
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from services.app_definition_query_service import ServiceApiEndUserAuthError
+from services.app.service_api_contracts import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
 from services.errors.app import (
     IsDraftWorkflowError,

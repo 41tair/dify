@@ -434,6 +434,31 @@ class TestApiTokenServiceCases:
             monkeypatch.setattr(api_token_service_module, "redis_client", wrapper)
             yield client, commands
 
+    def test_cached_app_key_returns_only_scope_and_records_one_use(
+        self,
+        single_flight_redis: tuple[Redis[bytes], list[tuple[object, ...]]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A cached key authenticates without a lock or SQL and never exposes its secret to admission."""
+        client, commands = single_flight_redis
+        key = _api_token(token="app-secret")
+
+        def execute(*args: object, **_kwargs: object) -> object:
+            commands.append(args)
+            if args[0] == "GET":
+                return ApiTokenCache._serialize_token(key)
+            return True
+
+        monkeypatch.setattr(client, "execute_command", execute)
+        scope = api_token_service_module.resolve_app_key(key.token)
+        assert scope.tenant_id == key.tenant_id
+        assert scope.app_id == key.app_id
+        assert scope.credential.token_id == key.id
+        assert not scope.credential.is_resource_token
+        assert key.token not in repr(scope)
+        assert [command[0] for command in commands] == ["GET", "SET"]
+        assert commands[1][1] == ApiTokenCache.make_active_key(key.token, "app")
+
     class TestFetchTokenWithSingleFlight:
         def test_should_return_cached_token_when_lock_acquired_and_cache_filled(
             self, single_flight_redis: tuple[Redis[bytes], list[tuple[object, ...]]]

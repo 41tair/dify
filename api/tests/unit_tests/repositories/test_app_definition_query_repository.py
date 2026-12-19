@@ -5,7 +5,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 from sqlalchemy import Connection, Engine, event, select
-from sqlalchemy.exc import InvalidRequestError
+from sqlalchemy.exc import InvalidRequestError, MultipleResultsFound
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
@@ -31,13 +31,13 @@ from repositories.app_definition_query_repository import (
     AppDefinitionQueryRepository,
     _get_public_agent_parameter_config,
 )
+from services.app.service_api_contracts import ServiceApiAppRecord
 from services.app_definition_query_service import (
     AppDefinitionSummary,
     AppParameterConfig,
     AppRuntimeIdentity,
     AppSiteConfiguration,
     AppToolIconSource,
-    ServiceApiAppRecord,
 )
 from services.web_app_runtime_query_service import WebAppRuntimeRecord
 
@@ -1364,3 +1364,22 @@ def test_test_preflight_graph_uses_saved_draft_and_scopes_both_owners(
         assert app is not None
         app.tenant_id = _OTHER_TENANT_ID
     assert repository.get_test_draft_graph(scope) is None
+
+
+def test_service_api_login_rejects_ambiguous_owners(
+    sqlite_session_factory: sessionmaker[Session], service_api_repository: AppDefinitionQueryRepository
+) -> None:
+    """Multiple owners must never result in an arbitrary login. Attribution retains first-row behavior."""
+    tenant = Tenant(name="Workspace")
+    owners = [Account(name="Owner", email=f"owner-{index}@example.org") for index in range(2)]
+    with sqlite_session_factory.begin() as session:
+        session.add_all([tenant, *owners])
+        session.add_all(
+            [
+                TenantAccountJoin(tenant_id=tenant.id, account_id=owner.id, role=TenantAccountRole.OWNER)
+                for owner in owners
+            ]
+        )
+    with pytest.raises(MultipleResultsFound):
+        service_api_repository.get_service_api_owner_id(tenant.id, require_unique=True)
+    assert service_api_repository.get_service_api_owner_id(tenant.id) in {owner.id for owner in owners}

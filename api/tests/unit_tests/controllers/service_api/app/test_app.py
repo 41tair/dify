@@ -4,15 +4,15 @@ The authentication decorator resolves the app, tenant, and tenant owner before
 the controller delegates application queries to the App Definition service.
 """
 
-from collections.abc import Iterator
 from dataclasses import dataclass
 from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import delete
-from sqlalchemy.orm import Session, scoped_session, sessionmaker
+from flask_login import LoginManager
+from sqlalchemy import Engine, delete
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden, Unauthorized
 
 from controllers.service_api.app import app as app_controller
@@ -21,6 +21,8 @@ from controllers.service_api.app.app import AppInfoApi, AppMetaApi, AppParameter
 from controllers.service_api.app.error import AgentNotPublishedError, AppUnavailableError
 from controllers.service_api.app.site import AppSiteApi
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
+from extensions.ext_application_services import ApplicationServices
+from extensions.ext_database import db
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.enums import ApiTokenType
 from models.model import ApiToken, App, AppMode
@@ -35,11 +37,6 @@ from services.app_definition_query_service import (
 @dataclass(frozen=True)
 class _Services:
     app_definitions: Mock
-
-
-@dataclass(frozen=True)
-class _DatabaseBinding:
-    session: scoped_session[Session]
 
 
 @dataclass(frozen=True)
@@ -69,20 +66,20 @@ class AppDatabase:
 
 
 @pytest.fixture
-def flask_app() -> Flask:
+def flask_app(
+    sqlite_engine: Engine, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True
+    LoginManager(app)
+    app.extensions["application_services"] = application_service_graph
+    monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
     return app
 
 
 @pytest.fixture
-def app_db(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> Iterator[AppDatabase]:
-    """Bind the service-API database reference to the shared SQLite database."""
-
-    registry = scoped_session(sqlite_session_factory)
-    binding = _DatabaseBinding(session=registry)
-    monkeypatch.setattr("controllers.service_api.wraps.db", binding)
-
+def authenticated_controller(sqlite_session_factory: sessionmaker[Session]) -> AppDatabase:
+    """Persist the complete API key and owner chain for authenticated app requests."""
     tenant_id = str(uuid4())
     app_id = str(uuid4())
     owner_id = str(uuid4())
@@ -105,7 +102,9 @@ def app_db(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.Mo
             max_active_requests=None,
             created_by=owner_id,
         )
-        session.add_all([tenant, owner, app])
+        session.add_all(
+            [tenant, owner, app, ApiToken(app_id=app_id, tenant_id=tenant_id, type=ApiTokenType.APP, token="token")]
+        )
         session.add_all(
             [
                 TenantAccountJoin(
@@ -117,29 +116,7 @@ def app_db(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.Mo
             ]
         )
 
-    database = AppDatabase(
-        session_maker=sqlite_session_factory,
-        tenant_id=tenant_id,
-        app_id=app_id,
-    )
-    try:
-        yield database
-    finally:
-        registry.remove()
-
-
-@pytest.fixture
-def authenticated_controller(app_db: AppDatabase, monkeypatch: pytest.MonkeyPatch) -> AppDatabase:
-    """Patch only token validation and Flask login signaling around real ORM auth."""
-
-    token = ApiToken(app_id=app_db.app_id, tenant_id=app_db.tenant_id, type=ApiTokenType.APP, token="app-test")
-    monkeypatch.setattr("controllers.service_api.wraps.validate_and_get_api_token", lambda _scope: token)
-    current_app = Mock()
-    current_app.login_manager = Mock()
-    current_app._get_current_object.return_value = Mock()
-    monkeypatch.setattr("controllers.service_api.wraps.current_app", current_app)
-    monkeypatch.setattr("controllers.service_api.wraps.user_logged_in", Mock())
-    return app_db
+    return AppDatabase(session_maker=sqlite_session_factory, tenant_id=tenant_id, app_id=app_id)
 
 
 def test_get_parameters_queries_authenticated_app(

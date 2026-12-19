@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import timedelta
@@ -15,18 +14,14 @@ import httpx
 import pytest
 import sqlalchemy as sa
 from flask import Flask
-from flask import request as flask_request
 from flask.testing import FlaskClient
 from flask_login import LoginManager
-from flask_sqlalchemy import SQLAlchemy
 from kombu.exceptions import OperationalError
 from pydantic import JsonValue
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, scoped_session, sessionmaker
-from werkzeug.exceptions import Unauthorized
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
-from controllers.service_api import wraps
 from controllers.service_api.app import human_input_form as controller
 from core.file import remote_fetcher
 from core.human_input import ButtonStyle
@@ -45,6 +40,7 @@ from core.workflow.nodes.human_input.entities import FormDefinition
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input_v2.entities import Initiator
 from extensions.ext_application_services import ApplicationServices
+from extensions.ext_database import db
 from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from extensions.storage.storage_type import StorageType
@@ -151,7 +147,7 @@ def approval(
     request: pytest.FixtureRequest,
     account_application_services: ApplicationServices,
     tmp_path: Path,
-) -> Iterator[Approval]:
+) -> Approval:
     checkpoint_storage = Storage()
     checkpoint_storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
     monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage", checkpoint_storage)
@@ -189,6 +185,7 @@ def approval(
     )
     with sqlite_session_factory.begin() as session:
         session.add_all([tenant, owner, application, initiator, submitter, run])
+        session.add(ApiToken(app_id=application.id, type=ApiTokenType.APP, token="test-app-key"))
         session.add(TenantAccountJoin(tenant_id=tenant.id, account_id=owner.id, role=TenantAccountRole.OWNER))
         if version == "1":
             definition = FormDefinition.model_validate(
@@ -283,37 +280,7 @@ def approval(
             )
             form_id, recipient_id = form.id, str(v2_recipient.id)
 
-    database_sessions = scoped_session(sqlite_session_factory)
-    database = SQLAlchemy()
-    monkeypatch.setattr(database, "session", database_sessions)
-    monkeypatch.setattr(wraps, "db", database)
-
-    def authenticate(_token_type: str) -> ApiToken:
-        if flask_request.headers.get("Authorization") != _HEADERS["Authorization"]:
-            raise Unauthorized("Invalid API token")
-        return ApiToken(app_id=application.id, type=ApiTokenType.APP, token="test-app-key")
-
-    def get_end_user(tenant_id: str, app_id: str, external_user_id: str | None) -> EndUser:
-        with sqlite_session_factory() as session:
-            end_user = session.scalar(
-                sa.select(EndUser).where(
-                    EndUser.tenant_id == tenant_id,
-                    EndUser.app_id == app_id,
-                    EndUser.external_user_id == external_user_id,
-                )
-            )
-            assert end_user is not None
-            return end_user
-
-    monkeypatch.setattr(wraps, "validate_and_get_api_token", authenticate)
-    monkeypatch.setattr(
-        account_application_services.app_scoped_end_users.commands, "get_or_create_end_user", get_end_user
-    )
-    monkeypatch.setattr(
-        wraps,
-        "application_services",
-        lambda: account_application_services,
-    )
+    monkeypatch.setitem(service_app.extensions, "application_services", account_application_services)
     monkeypatch.setattr("services.human_input_service.naive_utc_now", lambda: _NOW)
     monkeypatch.setattr("services.human_input_v2.submission_service.naive_utc_now", lambda: _NOW)
     published: list[dict[str, object]] = []
@@ -326,8 +293,8 @@ def approval(
         published.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", publish)
-    monkeypatch.setitem(database._app_engines, service_app, {None: sqlite_engine})
-    yield Approval(
+    monkeypatch.setitem(db._app_engines, service_app, {None: sqlite_engine})
+    return Approval(
         service_app.test_client(),
         sqlite_session_factory,
         version,
@@ -339,7 +306,6 @@ def approval(
         submitter.id,
         published,
     )
-    database_sessions.remove()
 
 
 @pytest.mark.parametrize(("remote_address", "expected_ip"), [("127.0.0.1", "127.0.0.1"), (None, None), ("", None)])

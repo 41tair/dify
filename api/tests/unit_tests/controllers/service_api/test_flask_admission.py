@@ -14,7 +14,6 @@ from sqlalchemy import Engine, delete, event, select, text
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 from controllers.service_api import bp as service_api_blueprint
-from controllers.service_api import wraps
 from controllers.service_api.flask_admission import (
     service_api_account_admission,
     service_api_app_admission,
@@ -22,6 +21,7 @@ from controllers.service_api.flask_admission import (
 )
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
 from extensions.ext_application_services import ApplicationServices
+from extensions.ext_database import db
 from libs.external_api import ExternalApi
 from machinery.context import AppRequestContext, ServiceApiAccountRequestContext, ServiceApiEndUserContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
@@ -91,9 +91,9 @@ def admission_app(
             )
 
     monkeypatch.setitem(app.extensions, "application_services", account_application_services)
-    monkeypatch.setitem(wraps.db._app_engines, app, {None: sqlite_engine})
+    monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
     session_proxy = scoped_session(sqlite_session_factory)
-    monkeypatch.setattr(wraps.db, "session", session_proxy)
+    monkeypatch.setattr(db, "session", session_proxy)
     LoginManager(app)
     logins: list[str] = []
 

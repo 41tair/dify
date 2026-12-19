@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 from constants.end_user_connections import ConnectionRevisionAcceptanceReason, OAuthClientSource
 from core.tools.entities.common_entities import I18nObject
 from libs.uuid_utils import UUIDStr
-from services.end_user_connections.entities import WebConnectionContext
+from services.end_user_connections.entities import AuthorizationRequirementSnapshot, WebConnectionContext
 
 ConnectionRevision = UUIDStr
 
@@ -39,18 +39,6 @@ class ProviderContractSnapshot(BaseModel):
     plugin_unique_identifier: str
     provider: str
     oauth_clients: tuple[OAuthClientContractSnapshot, ...] = ()
-
-
-class AuthorizationRequirementSnapshot(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    allowed_credential_types: tuple[str, ...]
-    node_id: str
-    node_ids: tuple[str, ...]
-    oauth_client_type: str | None
-    provider: str
-    purpose: str
-    tool_name: str
 
 
 class ConnectionContractSnapshot(BaseModel):

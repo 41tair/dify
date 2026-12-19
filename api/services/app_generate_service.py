@@ -25,7 +25,7 @@ from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
-from services.app_definition_query_service import require_service_api_end_user_workflow_access
+from services.app.service_api_admission import require_service_api_end_user_workflow_access
 from services.consumer_service import CONSUMER_APP_MODES
 from services.end_user_connection_execution_adapters import (
     prepare_installed_connection_execution,

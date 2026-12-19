@@ -50,7 +50,7 @@ from libs import helper
 from libs.external_api import error_responses
 from libs.helper import UUIDStrOrEmpty
 from models.model import App, AppMode, EndUser
-from services.app_definition_query_service import ServiceApiEndUserAuthError
+from services.app.service_api_contracts import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
 from services.conversation_service import ConversationService
 from services.errors.app import IsDraftWorkflowError, WorkflowIdFormatError, WorkflowNotFoundError

@@ -8,16 +8,11 @@ from pydantic import Field
 
 from core.app.app_config.common.parameters_mapping import AppParametersDict, get_parameters_from_feature_dict
 from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
-from services.auth.api_key_contracts import ServiceApiCredential
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.revision import ConnectionRevisions
-from services.errors.app import AppAbnormalStatusError, AppApiDisabledError
-from services.errors.app_model_config import AppModelConfigBrokenError
-from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
 from services.workflow.tool_credentials import (
     ToolConnectionRequirement,
     get_tool_connection_requirements,
-    requires_end_user_connections,
 )
 
 
@@ -73,19 +68,6 @@ class AppRuntimeIdentity(NamedTuple):
     mode: str
 
 
-class ServiceApiAppRecord(NamedTuple):
-    """App admission state; a null tenant status means the workspace is missing."""
-
-    app_id: str
-    tenant_id: str
-    mode: str
-    status: str
-    enable_api: bool
-    tenant_status: str | None
-    workflow_id: str | None = None
-    workflow_graph: str | None = None
-
-
 class AppSiteConfiguration(NamedTuple):
     title: str
     chat_color_theme: str | None
@@ -106,19 +88,6 @@ class AppSiteConfiguration(NamedTuple):
 
 class AppDefinitionQuery(Protocol):
     def get_mode(self, app_id: str) -> str | None: ...
-
-    def get_service_api_record(
-        self,
-        app_id: str,
-        *,
-        tenant_id: str | None = None,
-        for_end_user: bool = False,
-        credential: ServiceApiCredential | None = None,
-    ) -> ServiceApiAppRecord | None: ...
-
-    def get_service_api_owner_id(self, tenant_id: str) -> str | None:
-        """Return the active workspace's owner ID, or None when that identity is unavailable."""
-        ...
 
     def get_published_parameter_config(
         self,
@@ -144,24 +113,6 @@ class AppDefinitionNotPublishedError(AppDefinitionUnavailableError):
     """Raised when a public Agent App has not been published."""
 
 
-class ServiceApiEndUserAuthError(ValueError):
-    """Service API user identifiers cannot authenticate personal tool access."""
-
-
-def require_service_api_end_user_workflow_access(graph: Mapping[str, Any]) -> None:
-    """Check a server-selected workflow graph before Service API execution.
-
-    Reject any declared personal tool authentication, including incomplete
-    settings, with ServiceApiEndUserAuthError. Otherwise return without changing
-    state or resolving credentials. Callers must use the graph they will execute,
-    including after version selection or reconstruction across task boundaries.
-    """
-    if requires_end_user_connections(graph):
-        raise ServiceApiEndUserAuthError(
-            "Service API end-user access is unavailable for apps that require EndUser authentication."
-        )
-
-
 _API_TOOL_FALLBACK_ICON = {"background": "#252525", "content": "\ud83d\ude01"}
 
 
@@ -182,51 +133,6 @@ class AppDefinitionQueryService:
         self._plugin_verified = plugin_verified
         self._plugin_readme = plugin_readme
         self._plugin_asset = plugin_asset
-
-    def get_service_api_app(
-        self,
-        app_id: str | None,
-        *,
-        tenant_id: str | None = None,
-        for_end_user: bool = False,
-        credential: ServiceApiCredential | None = None,
-    ) -> ServiceApiAppRecord:
-        """Return an app admitted for Service API access, or raise a domain error.
-
-        ``None`` means the API token no longer references an app. The repository
-        closes its read session before this policy runs or an end user is provisioned.
-        Credentials with a recorded ``tenant_id`` constrain the lookup to that
-        workspace; ``None`` supports historical app keys without a tenant ID.
-        """
-        if app_id is None:
-            raise AppDefinitionUnavailableError("The app no longer exists.")
-        app = self._definitions.get_service_api_record(
-            app_id, tenant_id=tenant_id, for_end_user=for_end_user, credential=credential
-        )
-        if app is None:
-            raise AppDefinitionUnavailableError("The app no longer exists.")
-        if app.status != "normal":
-            raise AppAbnormalStatusError("The app's status is abnormal.")
-        if not app.enable_api:
-            raise AppApiDisabledError("The app's API service has been disabled.")
-        if app.tenant_status is None:
-            raise WorkspaceNotFoundError("Tenant does not exist.")
-        if app.tenant_status == "archive":
-            raise WorkspaceArchivedError("The workspace's status is archived.")
-        if for_end_user and app.workflow_id is not None:
-            try:
-                graph = json.loads(app.workflow_graph or "")
-            except (ValueError, RecursionError):
-                raise AppModelConfigBrokenError() from None
-            if not isinstance(graph, dict) or not isinstance(graph.get("nodes", []), list):
-                raise AppModelConfigBrokenError()
-            require_service_api_end_user_workflow_access(graph)
-            return app._replace(workflow_graph=None)
-        return app
-
-    def get_service_api_owner_id(self, tenant_id: str) -> str | None:
-        """Return the active workspace's legacy owner identity; None means unavailable."""
-        return self._definitions.get_service_api_owner_id(tenant_id)
 
     def get_mode(self, app_id: str) -> str:
         mode = self._definitions.get_mode(app_id)

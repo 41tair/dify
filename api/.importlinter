@@ -803,6 +803,43 @@ forbidden_modules =
     sqlalchemy
     werkzeug
 
+[importlinter:contract:service-api-admission]
+name = Service API app admission uses plain facts and credential ports
+type = forbidden
+source_modules =
+    services.app.service_api_admission
+    services.app.service_api_contracts
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.api_token_service
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:service-api-admission-controllers]
+name = Service API admission adapters keep sessions and models out of transport
+type = forbidden
+source_modules =
+    controllers.service_api.wraps
+    controllers.service_api.flask_admission
+forbidden_modules =
+    controllers.common.session
+    extensions.ext_database
+    extensions.ext_redis
+    models
+    repositories
+    services.app_service
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:app-definition-query-service-boundary]
 name = App definition query application service is framework and persistence neutral
 type = forbidden

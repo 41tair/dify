@@ -44,7 +44,13 @@ from extensions.application_services.agent import (
     build_workspace_skill_reader,
 )
 from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
-from extensions.application_services.app import AppServices, build_app_api_key_service, build_app_services
+from extensions.application_services.app import (
+    AppServices,
+    ServiceApiServices,
+    build_app_api_key_service,
+    build_app_services,
+    build_service_api_services,
+)
 from extensions.application_services.authorization_server import (
     AuthorizationServerServices,
     build_authorization_server_services,
@@ -462,6 +468,7 @@ class ApplicationServices:
     personal_access_tokens: PersonalAccessTokenService
     openapi_executions: OpenApiExecutionService
     apps: AppServices
+    service_api: ServiceApiServices
     app_definitions: AppDefinitionQueryService
     app_mcp_servers: AppMCPServerService
     app_preview_details: AppPreviewDetails
@@ -667,6 +674,7 @@ def build_application_services(
     app_tasks = AppTaskControlService(redis_client=redis)
     installation_state = InstallationStateRepository(session_factory=database_client)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
+    resource_access_tokens = build_resource_access_token_service(database_client=database_client)
     app_definitions = AppDefinitionQueryService(
         definitions=app_definition_repository,
         plugin_verified=PluginService.is_plugin_verified,
@@ -1120,7 +1128,8 @@ def build_application_services(
             database_client=database_client,
             dataset_access=dataset_dependencies.access,
         ),
-        resource_access_tokens=build_resource_access_token_service(database_client=database_client),
+        resource_access_tokens=resource_access_tokens,
+        service_api=build_service_api_services(definitions=app_definition_repository, grants=resource_access_tokens),
         personal_access_tokens=personal_access_tokens,
         openapi_executions=OpenApiExecutionService(
             runs=lambda: WorkflowRepositoryFactory.create_api_workflow_run_repository(database_client),

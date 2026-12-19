@@ -78,7 +78,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
     DifyAPISQLAlchemyWorkflowRunRepository,
     _WorkflowRunError,
 )
-from services.app_definition_query_service import ServiceApiEndUserAuthError
+from services.app.service_api_contracts import ServiceApiEndUserAuthError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow.queue_dispatcher import QueuePriority
 from tasks.app_generate import workflow_execute_task as workflow_execute_task_module

@@ -10,6 +10,7 @@ from configs import dify_config
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
+from models.model import App
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
@@ -26,7 +27,7 @@ from services.agent.package_resource import AgentPackageResourceImporter
 from services.agent.package_store import RosterAgentPackageImportStore
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.workspace_skills import WorkspaceSkillReader
-from services.api_token_service import ApiTokenCache
+from services.api_token_service import ApiTokenCache, resolve_app_key
 from services.app.api_key_service import AppApiKeyService
 from services.app.audio import provider_gateway as audio_provider_gateway
 from services.app.audio.service import AppAudioService, AudioUserAccess
@@ -38,6 +39,8 @@ from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
 from services.app.query_service import AppDiscoveryService
+from services.app.service_api_admission import ServiceApiAdmission
+from services.app.service_api_contracts import ServiceApiAppRecord
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_service import AppService
@@ -47,9 +50,26 @@ from services.feature_service import FeatureService
 from services.oauth_server_service import OAuthServerService
 from services.rbac.members import MemberService
 from services.recommended_app_package_service import RecommendedAppPackageService
+from services.resource_access_token_service import ResourceAccessTokenService
 from services.trigger.app_trigger_service import AppTriggerPublicationService, AppTriggerService
 from services.trigger.app_trigger_store import AppTriggerStore
 from services.workflow.dsl_import import DslImportService
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceApiServices:
+    admission: ServiceApiAdmission
+    load_app_identity: Callable[[str | None, str | None], tuple[App, ServiceApiAppRecord]]
+
+
+def build_service_api_services(
+    *, definitions: AppDefinitionQueryRepository, grants: ResourceAccessTokenService
+) -> ServiceApiServices:
+    """Share app and grant readers across both admission adapters without performing I/O."""
+    return ServiceApiServices(
+        admission=ServiceApiAdmission(apps=definitions, grants=grants, app_key=resolve_app_key),
+        load_app_identity=definitions.get_service_api_identity,
+    )
 
 
 @dataclass(frozen=True, slots=True)

@@ -10,7 +10,7 @@ from constants.end_user_connections import ConnectionCredentialType, OAuthClient
 from domain.plugins.provider_id import normalize_tool_provider_id
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.tool.entities import ToolNodeData
-from services.end_user_connections.revision import AuthorizationRequirementSnapshot
+from services.end_user_connections.entities import AuthorizationRequirementSnapshot
 
 
 class ToolCredentialSource(StrEnum):

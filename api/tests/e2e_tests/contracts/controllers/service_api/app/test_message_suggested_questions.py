@@ -13,12 +13,11 @@ from sqlalchemy import Connection, Engine, delete, event, select, text
 from sqlalchemy.orm import Session, SessionTransaction, object_session, sessionmaker
 from werkzeug.test import TestResponse
 
-from clients.plugin.auth import PluginCredentialAuthClient
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from controllers.service_api.app.message import MessageSuggestedApi
 from controllers.service_api.flask_admission import service_api_end_user_admission
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
-from core.plugin.plugin_service import PluginService
+from extensions.application_services.app import ServiceApiServices, build_service_api_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -33,13 +32,10 @@ from models.resource_access_token import ResourceAccessToken, ResourceAccessToke
 from models.workflow import Workflow, WorkflowType
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
-from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.message_repository import MessageRepository
-from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
+from services.app.service_api_contracts import ServiceApiAppNotFoundError
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.auth.resource_access_token_contracts import ResourceAccessTokenCreateResult, ResourceAccessTokenResource
-from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
-from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.errors.app import AppAbnormalStatusError, AppApiDisabledError
 from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
 from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
@@ -60,7 +56,7 @@ class _EndUsers:
 
 @dataclass(frozen=True)
 class _Services:
-    app_definitions: AppDefinitionQueryService
+    service_api: ServiceApiServices
     message_suggested_questions: MessageSuggestedQuestions
     app_scoped_end_users: _EndUsers
     resource_access_tokens: ResourceAccessTokenService
@@ -195,23 +191,17 @@ def harness(
     service = MessageSuggestedQuestionsService(
         queries=queries, generator=SuggestedQuestionsGenerator(trace_scopes=untraced_scopes())
     )
+    grants = build_resource_access_token_service(database_client=admission_factory)
     app.extensions["application_services"] = _Services(
-        app_definitions=AppDefinitionQueryService(
+        service_api=build_service_api_services(
             definitions=AppDefinitionQueryRepository(session_factory=admission_factory),
-            builtin_icon_url_prefix="",
-            connection_revisions=PluginConnectionRevisions(
-                providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()),
-                snapshots=EndUserConnectionRepository(session_factory=admission_factory),
-            ),
-            plugin_verified=PluginService.is_plugin_verified,
-            plugin_readme=PluginService.fetch_plugin_readme,
-            plugin_asset=PluginService.extract_asset,
+            grants=grants,
         ),
         message_suggested_questions=service,
         app_scoped_end_users=_EndUsers(
             AppScopedEndUserService(end_users=AppScopedEndUserRepo(session_factory=provision_factory))
         ),
-        resource_access_tokens=build_resource_access_token_service(database_client=admission_factory),
+        resource_access_tokens=grants,
     )
     api = ExternalApi(app)
     api.add_resource(MessageSuggestedApi, "/messages/<uuid:message_id>/suggested")
@@ -355,8 +345,8 @@ def test_required_user_rejected_before_provisioning(harness: _Harness, user: str
 @pytest.mark.parametrize(
     ("failure", "domain_error", "code", "message"),
     [
-        ("missing_app", AppDefinitionUnavailableError, "app_not_found", "The app no longer exists."),
-        ("null_app", AppDefinitionUnavailableError, "app_not_found", "The app no longer exists."),
+        ("missing_app", ServiceApiAppNotFoundError, "app_not_found", "The app no longer exists."),
+        ("null_app", ServiceApiAppNotFoundError, "app_not_found", "The app no longer exists."),
         ("abnormal_app", AppAbnormalStatusError, "app_abnormal_status", "The app's status is abnormal."),
         ("empty_app_status", AppAbnormalStatusError, "app_abnormal_status", "The app's status is abnormal."),
         ("disabled_api", AppApiDisabledError, "app_api_disabled", "The app's API service has been disabled."),
@@ -407,7 +397,7 @@ def test_app_and_workspace_admission(
     services = harness.app.extensions["application_services"]
     assert isinstance(services, _Services)
     with pytest.raises(domain_error):
-        services.app_definitions.get_service_api_app(None if failure == "null_app" else harness.target.id)
+        services.service_api.admission.get_service_api_app(None if failure == "null_app" else harness.target.id)
     harness.assert_closed()
 
     response = harness.get(user="new-user")
@@ -565,10 +555,10 @@ def test_caller_session_and_pending_edits_are_preserved(harness: _Harness) -> No
         assert target.name == harness.target.name
 
 
-def test_default_admission_keeps_legacy_app_attached(harness: _Harness) -> None:
+def test_default_admission_materializes_app_without_a_request_transaction(harness: _Harness) -> None:
     @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.QUERY, required=True))
     def view(*, app_model: App, end_user: EndUser) -> str:
-        assert object_session(app_model) is db.session()
+        assert object_session(app_model) is None
         assert app_model.id == harness.target.id
         assert end_user.app_id == app_model.id
         return "legacy"
@@ -576,8 +566,7 @@ def test_default_admission_keeps_legacy_app_attached(harness: _Harness) -> None:
     harness.app.add_url_rule("/legacy", view_func=view)
     with harness.app.test_request_context("/legacy?user=alice", headers={"Authorization": "Bearer test-token"}):
         assert harness.app.dispatch_request() == "legacy"
-        # The app stays attached to the request session, but admission no longer leaves that
-        # session holding a pooled connection for the handler.
+        assert not harness.scoped_sessions
         assert not db.session().in_transaction()
         assert harness.admissions
         assert all(not admission.in_transaction() and not admission.identity_map for admission in harness.admissions)
@@ -796,10 +785,10 @@ def test_resource_token_keeps_app_and_workspace_policy_errors(
 def test_explicit_service_api_app_tenant_scope_excludes_foreign_apps(harness: _Harness) -> None:
     services = harness.app.extensions["application_services"]
     assert isinstance(services, _Services)
-    record = services.app_definitions.get_service_api_app(harness.target.id, tenant_id=harness.tenant.id)
+    record = services.service_api.admission.get_service_api_app(harness.target.id, tenant_id=harness.tenant.id)
     assert (record.app_id, record.tenant_id) == (harness.target.id, harness.tenant.id)
-    with pytest.raises(AppDefinitionUnavailableError):
-        services.app_definitions.get_service_api_app(harness.target.id, tenant_id=str(uuid4()))
-    assert services.app_definitions.get_service_api_app(harness.target.id) == record
+    with pytest.raises(ServiceApiAppNotFoundError):
+        services.service_api.admission.get_service_api_app(harness.target.id, tenant_id=str(uuid4()))
+    assert services.service_api.admission.get_service_api_app(harness.target.id) == record
     assert harness.provisions == harness.queries == []
     harness.assert_closed()

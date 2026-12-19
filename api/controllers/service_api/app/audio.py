@@ -32,7 +32,7 @@ from libs.external_api import error_responses
 from libs.helper import UUIDStr, dump_response
 from services.app.audio.contracts import ServiceApiAudioAppRef, SpeechRequest
 from services.app.audio.upload import FILE_SIZE_LIMIT, read_audio
-from services.app_definition_query_service import ServiceApiAppRecord
+from services.app.service_api_contracts import ServiceApiAppRecord
 from services.auth.api_key_contracts import ServiceApiCredential
 from services.entities.message_entities import MessageEndUser
 from services.errors.audio import AudioTextRequiredError

@@ -139,7 +139,7 @@ def harness(rename_harness: RenameHarness) -> _Harness:
     assert isinstance(original, RenameServices)
     repository = ConversationVariableRepository(session_factory=rename_harness.repository_factory)
     rename_harness.app.extensions["application_services"] = _Services(
-        app_definitions=original.app_definitions,
+        service_api=original.service_api,
         app_scoped_end_users=original.app_scoped_end_users,
         conversation_names=original.conversation_names,
         resource_access_tokens=original.resource_access_tokens,

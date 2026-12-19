@@ -7,8 +7,22 @@ their authentication/persistence boundary. No workspace membership is implied.
 
 from dataclasses import dataclass, field
 
+from pydantic import BaseModel, ConfigDict
+
 from clients.plugin.auth_entities import CredentialCheckResult
 from constants.end_user_connections import ConnectionCredentialStatus, ConnectionCredentialType, OAuthClientSource
+
+
+class AuthorizationRequirementSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    allowed_credential_types: tuple[str, ...]
+    node_id: str
+    node_ids: tuple[str, ...]
+    oauth_client_type: str | None
+    provider: str
+    purpose: str
+    tool_name: str
 
 
 @dataclass(frozen=True, slots=True)
