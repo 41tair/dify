@@ -1,4 +1,4 @@
-import inspect
+from collections.abc import Callable
 from uuid import uuid4
 
 import pytest
@@ -7,14 +7,19 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from controllers.console.workspace import workflow_tools as routes
+from enums import DeploymentEdition
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import ApplicationServices
-from machinery.context import RequestContext
 from models.model import AppMode
-from tests.helpers.unit.model_factories import make_app, make_workflow
+from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
 
 
 def test_workflow_provider_routes(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, application_service_graph: ApplicationServices
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    application_service_graph: ApplicationServices,
+    config_overrides: Callable[..., None],
 ) -> None:
     monkeypatch.setattr(routes, "application_services", lambda: application_service_graph)
     app_id = str(uuid4())
@@ -24,7 +29,9 @@ def test_workflow_provider_routes(
     )
     sqlite_session.add_all([owner, workflow])
     sqlite_session.commit()
-    ctx = RequestContext("request", None, "user", "ws")
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
+    member = make_account(account_id="user", tenant=make_tenant(tenant_id="ws"), role=TenantAccountRole.OWNER)
+    monkeypatch.setattr("libs.login.current_user", member)
     create = routes.ToolWorkflowProviderCreateApi()
     update = routes.ToolWorkflowProviderUpdateApi()
     delete = routes.ToolWorkflowProviderDeleteApi()
@@ -41,29 +48,37 @@ def test_workflow_provider_routes(
             "labels": ["utilities", "invalid", "utilities"],
         }
     )
+    with app.test_request_context("/", method="POST", json=payload.model_dump(mode="json")):
+        assert create.post() == {"result": "success"}
     with app.test_request_context("/"):
-        assert inspect.unwrap(create.post)(create, payload, "ws", "user") == {"result": "success"}
         with pytest.raises(ValidationError, match="workflow_tool_id or workflow_app_id"):
-            inspect.unwrap(read.get)(read, ctx)
+            read.get()
     with app.test_request_context(f"/?workflow_app_id={app_id}"):
-        detail = inspect.unwrap(read.get)(read, ctx)
+        detail = read.get()
+        assert isinstance(detail, dict)
         key = detail["workflow_tool_id"]
         assert detail["tool"]["labels"] == ["utilities"]
-        providers = inspect.unwrap(catalog.get)(catalog, ctx)
+        providers = catalog.get()
+        assert isinstance(providers, list)
         assert providers[0]["id"] == key
         assert providers[0]["workflow_app_id"] == app_id
         assert providers[0]["tools"][0]["name"] == "summarize"
     with app.test_request_context(f"/?workflow_tool_id={key}"):
-        assert inspect.unwrap(tools.get)(tools, ctx)[0]["name"] == "summarize"
+        listed = tools.get()
+        assert isinstance(listed, list)
+        assert listed[0]["name"] == "summarize"
         updated = routes.WorkflowToolUpdatePayload.model_validate(
             {**payload.model_dump(exclude={"workflow_app_id", "labels"}), "name": "new_name", "workflow_tool_id": key}
         )
-        assert inspect.unwrap(update.post)(update, updated, "ws") == {"result": "success"}
-        detail = inspect.unwrap(read.get)(read, ctx)
+    with app.test_request_context("/", method="POST", json=updated.model_dump(mode="json")):
+        assert update.post() == {"result": "success"}
+    with app.test_request_context(f"/?workflow_tool_id={key}"):
+        detail = read.get()
+        assert isinstance(detail, dict)
         assert detail["name"] == "new_name"
         assert detail["tool"]["labels"] == []
-        for _ in range(2):
-            assert inspect.unwrap(delete.post)(
-                delete, routes.WorkflowToolDeletePayload(workflow_tool_id=key), "ws"
-            ) == {"result": "success"}
-        assert inspect.unwrap(catalog.get)(catalog, ctx) == []
+    for _ in range(2):
+        with app.test_request_context("/", method="POST", json={"workflow_tool_id": key}):
+            assert delete.post() == {"result": "success"}
+    with app.test_request_context("/"):
+        assert catalog.get() == []

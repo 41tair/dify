@@ -32,11 +32,7 @@ from controllers.console.workspace.model_providers import (
     PreferredProviderTypeUpdateApi,
 )
 from controllers.console.workspace.models import ModelProviderModelCredentialApi
-from controllers.console.workspace.tool_providers import (
-    ToolBuiltinProviderAddApi,
-    ToolMCPDetailApi,
-    ToolOAuthCustomClient,
-)
+from controllers.console.workspace.tool_providers import ToolMCPDetailApi
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -66,23 +62,6 @@ from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 from tests.helpers.unit.model_factories import make_tenant
 
 
-@pytest.mark.parametrize(
-    ("method", "permission"),
-    [
-        (ToolBuiltinProviderAddApi.post, RBACPermission.CREDENTIAL_CREATE),
-    ],
-)
-def test_workspace_credential_mutations_require_management_permission(
-    method: FunctionType, permission: RBACPermission
-) -> None:
-    legacy_wrapper = unwrap(method, stop=lambda wrapper: "is_admin_or_owner_required" in wrapper.__code__.co_qualname)
-    assert "is_admin_or_owner_required" in legacy_wrapper.__code__.co_qualname
-
-    [check] = rbac_checks(method)
-    assert check.scene == permission
-    assert isinstance(check.locator, Workspace)
-
-
 @pytest.mark.parametrize("resource", [ModelProviderCredentialApi, ModelProviderModelCredentialApi])
 def test_model_provider_credential_get_requires_admin_and_rbac(
     app: Flask,
@@ -104,19 +83,6 @@ def test_model_provider_credential_get_requires_admin_and_rbac(
         g._login_user = account
         with pytest.raises(Forbidden):
             resource().get(provider="openai")
-
-
-def test_tool_oauth_custom_client_get_requires_admin_and_rbac() -> None:
-    """GET endpoint that returns custom OAuth client params must enforce
-    the same admin + RBAC gates as its sibling POST and DELETE methods."""
-    method = ToolOAuthCustomClient.get
-
-    legacy_wrapper = unwrap(method, stop=lambda wrapper: "is_admin_or_owner_required" in wrapper.__code__.co_qualname)
-    assert "is_admin_or_owner_required" in legacy_wrapper.__code__.co_qualname
-
-    [check] = rbac_checks(method)
-    assert check.scene == RBACPermission.CREDENTIAL_MANAGE
-    assert isinstance(check.locator, Workspace)
 
 
 @pytest.mark.parametrize(

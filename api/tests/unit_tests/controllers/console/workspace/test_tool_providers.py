@@ -1,24 +1,23 @@
 from __future__ import annotations
 
-import builtins
-import importlib
-from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from inspect import unwrap
 from types import ModuleType
-from typing import NamedTuple
 from unittest.mock import MagicMock, patch
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
-from flask import Flask
-from flask.views import MethodView
+from flask import Flask, Response
 from pydantic import ValidationError
-from sqlalchemy.orm import Session, scoped_session, sessionmaker
-from werkzeug.exceptions import Forbidden
+from sqlalchemy.orm import Session
+from werkzeug.exceptions import Forbidden, Unauthorized
 
 from clients.plugin.oauth import OAuthHandler
 from controllers.common.rbac import RBACPermission, Workspace
+from controllers.console.error import UnauthorizedAndForceLogout
+from controllers.console.workspace import tool_providers, workflow_tools
+from controllers.console.workspace.error import AccountNotInitializedError
 from controllers.console.workspace.tool_providers import (
     ApiToolProviderAddPayload,
     ApiToolProviderDeletePayload,
@@ -55,32 +54,28 @@ from controllers.console.workspace.tool_providers import (
     ToolProviderListApi,
     is_valid_url,
 )
-from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
+from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse, PluginOAuthCredentialsResponse
 from enums import DeploymentEdition
-from extensions.application_services.tools import (
-    BuiltinTools,
-    build_builtin_tools,
-    build_tool_providers,
-)
-from extensions.ext_redis import redis_client
+from enums.account import AccountStatus
+from extensions.ext_application_services import ApplicationServices
 from libs.helper import dump_response
-from models import Account as _tool_providers_Account
-from models import BuiltinToolProvider, Tenant, TenantAccountJoin
-from models.account import Account as _tool_provider_apis_Account
+from machinery.context import RequestContext
+from models import Account, BuiltinToolProvider, Tenant, TenantAccountJoin
 from models.account import TenantAccountRole
-from models.credential_permission import CredentialPermission
 from models.enums import PermissionEnum
-from repositories.credentials.query_repository import CredentialQueryRepository
 from runtime_contracts.i18n import I18nObject
 from runtime_contracts.tools.parameters import ToolParameter
 from runtime_contracts.tools.providers import ToolProviderApiEntity as CoreToolProviderApiEntity
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.plugin.oauth_service import OAuthProxyService
+from services.system_feature_service import SystemFeatureService
 from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.builtin_credentials import BuiltinToolCredentials
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 from services.tools.tools_manage_service import ToolCommonService
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
+from tests.helpers.unit.model_factories import make_tenant
+from tests.helpers.unit.rbac_fakes import RBACDomain
 
 
 def test_builtin_provider_create_response_requires_id_and_excludes_secrets() -> None:
@@ -93,20 +88,18 @@ def test_builtin_provider_create_response_requires_id_and_excludes_secrets() -> 
         dump_response(BuiltinToolProviderCreateResponse, {"result": "success"})
 
 
-class TestOauthCustomClientPermissionsCases:
-    @staticmethod
-    def test_custom_oauth_client_delete_requires_management_permission() -> None:
-        method = ToolOAuthCustomClient.delete
-        gate = "is_admin_or_owner_required"
-        wrapper = unwrap(method, stop=lambda wrapper: gate in wrapper.__code__.co_qualname)
-        assert gate in wrapper.__code__.co_qualname
-
-        [check] = rbac_checks(method)
-        assert check.scene == RBACPermission.CREDENTIAL_MANAGE
-        assert isinstance(check.locator, Workspace)
+_CONTEXT = RequestContext("request", None, "u", "t")
 
 
-"""Unit tests for controllers.console.workspace.tool_providers endpoints."""
+@pytest.fixture(autouse=True)
+def _workspace_tools(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    application_service_graph: ApplicationServices,
+) -> None:
+    """Bind the existing tool operations to SQLite and keep the real account and permission checks."""
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
+    monkeypatch.setattr(tool_providers, "application_services", lambda: application_service_graph)
 
 
 def empty_mapping() -> dict[str, object]:
@@ -259,42 +252,7 @@ def tool_label_payload() -> dict[str, object]:
     }
 
 
-def make_account(*, id: str = "u", role: TenantAccountRole = TenantAccountRole.EDITOR) -> _tool_provider_apis_Account:
-    account = _tool_provider_apis_Account(name="Alice", email=f"{id}@example.com")
-    account.id = id
-    account.role = role
-    return account
-
-
-class _CredentialRegistry(NamedTuple):
-    tool_providers: ToolCommonService
-    api_tools: Callable[[str | None], ApiToolManageService]
-    builtin_tools: BuiltinTools
-
-
-def _credential_registry(factory: sessionmaker[Session]) -> _CredentialRegistry:
-    providers = build_tool_providers(factory)
-    return _CredentialRegistry(
-        tool_providers=providers.catalog,
-        api_tools=providers.api,
-        builtin_tools=build_builtin_tools(
-            database_client=factory,
-            queries=CredentialQueryRepository(session_factory=factory),
-            redis=redis_client,
-        ),
-    )
-
-
 class TestToolProviderApisCases:
-    @pytest.fixture(autouse=True)
-    @staticmethod
-    def _credential_service(sqlite_session_factory: sessionmaker[Session]) -> Iterator[None]:
-        with patch(
-            "controllers.console.workspace.tool_providers.application_services",
-            return_value=_credential_registry(sqlite_session_factory),
-        ):
-            yield
-
     class TestUtils:
         def test_is_valid_url(self) -> None:
             assert is_valid_url("https://example.com")
@@ -316,7 +274,7 @@ class TestToolProviderApisCases:
                     return_value=[provider_entity(provider_id="p1").to_dict()],
                 ),
             ):
-                result = method(api, "t1")
+                result = method(api, _CONTEXT._replace(active_workspace_id="t1"))
 
             assert result[0]["id"] == "p1"
             assert result[0]["team_credentials"] == {"api_key": "[__HIDDEN__]"}
@@ -336,7 +294,7 @@ class TestToolProviderApisCases:
                     return_value=[tool_payload()],
                 ),
             ):
-                assert method(api, "t1", "provider")[0]["name"] == "ping"
+                assert method(api, _CONTEXT._replace(active_workspace_id="t1"), "provider")[0]["name"] == "ping"
 
         def test_info(self, app: Flask) -> None:
             api = ToolBuiltinProviderInfoApi()
@@ -349,7 +307,7 @@ class TestToolProviderApisCases:
                     return_value=provider_entity(),
                 ),
             ):
-                result = method(api, "t1", "provider")
+                result = method(api, _CONTEXT._replace(active_workspace_id="t1"), "provider")
 
             assert result["id"] == "provider-1"
             assert result["team_credentials"] == {"api_key": "[__HIDDEN__]"}
@@ -368,7 +326,7 @@ class TestToolProviderApisCases:
                 ),
             ):
                 req = BuiltinToolCredentialDeletePayload(credential_id="cid")
-                assert method(api, req, "t1", "provider")["result"] == "success"
+                assert method(api, req, _CONTEXT._replace(active_workspace_id="t1"), "provider")["result"] == "success"
 
         def test_add_invalid_type(self, app: Flask) -> None:
             api = ToolBuiltinProviderAddApi()
@@ -381,8 +339,7 @@ class TestToolProviderApisCases:
                     method(
                         api,
                         BuiltinToolAddPayload(credentials=empty_mapping(), type="invalid"),
-                        "t",
-                        make_account(),
+                        _CONTEXT,
                         "provider",
                     )
 
@@ -399,7 +356,7 @@ class TestToolProviderApisCases:
                     return_value={"result": "success", "id": "credential-1"},
                 ),
             ):
-                assert method(api, BuiltinToolAddPayload(**payload), "t", make_account(), "provider") == {
+                assert method(api, BuiltinToolAddPayload(**payload), _CONTEXT, "provider") == {
                     "result": "success",
                     "id": "credential-1",
                 }
@@ -418,7 +375,7 @@ class TestToolProviderApisCases:
                 ),
             ):
                 req = BuiltinToolUpdatePayload(**payload)
-                assert method(api, req, "t", make_account(), "provider")["result"] == "success"
+                assert method(api, req, _CONTEXT, "provider")["result"] == "success"
 
         def test_get_credentials(self, app: Flask) -> None:
             api = ToolBuiltinProviderGetCredentialsApi()
@@ -431,12 +388,11 @@ class TestToolProviderApisCases:
                     return_value=[credential_payload()],
                 ) as get_credentials,
             ):
-                assert method(api, "t", make_account(id="user-1"), "provider")[0]["id"] == "credential-1"
+                assert method(api, _CONTEXT._replace(account_id="user-1"), "provider")[0]["id"] == "credential-1"
             assert get_credentials.call_args.kwargs["user_id"] == "user-1"
 
         def test_icon(self, app: Flask) -> None:
             api = ToolBuiltinProviderIconApi()
-            method = unwrap(api.get)
 
             with (
                 app.test_request_context("/"),
@@ -445,7 +401,7 @@ class TestToolProviderApisCases:
                     return_value=(b"x", "image/png"),
                 ),
             ):
-                response = method(api, "provider")
+                response = api.get(provider="provider")
                 assert response.mimetype == "image/png"
 
         def test_credentials_schema(self, app: Flask) -> None:
@@ -459,7 +415,7 @@ class TestToolProviderApisCases:
                     return_value=[provider_config_payload()],
                 ),
             ):
-                assert method(api, "t", "provider", "oauth2")[0]["name"] == "api_key"
+                assert method(api, _CONTEXT, "provider", "oauth2")[0]["name"] == "api_key"
 
         def test_set_default_credential(self, app: Flask) -> None:
             api = ToolBuiltinProviderSetDefaultApi()
@@ -473,7 +429,7 @@ class TestToolProviderApisCases:
                 ),
             ):
                 req = BuiltinProviderDefaultCredentialPayload(id="c1")
-                assert method(api, req, "t", "provider")["result"] == "success"
+                assert method(api, req, _CONTEXT, "provider")["result"] == "success"
 
         def test_get_credential_info(self, app: Flask) -> None:
             api = ToolBuiltinProviderGetCredentialInfoApi()
@@ -486,7 +442,7 @@ class TestToolProviderApisCases:
                     return_value=credential_info_payload(),
                 ) as get_info,
             ):
-                assert method(api, "t", make_account(), "provider")["credentials"][0]["id"] == "credential-1"
+                assert method(api, _CONTEXT, "provider")["credentials"][0]["id"] == "credential-1"
             assert get_info.call_args.kwargs["user_id"] == "u"
 
         def test_get_oauth_client_schema(self, app: Flask) -> None:
@@ -500,7 +456,7 @@ class TestToolProviderApisCases:
                     return_value=oauth_client_schema_payload(),
                 ),
             ):
-                assert method(api, "t", "provider")["schema"][0]["name"] == "api_key"
+                assert method(api, _CONTEXT, "provider")["schema"][0]["name"] == "api_key"
 
     class TestApiProviderApis:
         def test_add(self, app: Flask) -> None:
@@ -522,7 +478,7 @@ class TestToolProviderApisCases:
                     return_value={"result": "success"},
                 ) as create_api_tool_provider,
             ):
-                assert method(api, ApiToolProviderAddPayload(**payload), "t", "u") == {"result": "success"}
+                assert method(api, ApiToolProviderAddPayload(**payload), _CONTEXT) == {"result": "success"}
 
             create_api_tool_provider.assert_called_once()
             assert create_api_tool_provider.call_args.args[3] == emoji_icon()
@@ -539,7 +495,7 @@ class TestToolProviderApisCases:
                     return_value={"schema": openapi_schema},
                 ),
             ):
-                assert method(api, "t", "u") == {"schema": openapi_schema}
+                assert method(api, _CONTEXT) == {"schema": openapi_schema}
 
         def test_list_tools(self, app: Flask) -> None:
             api = ToolApiProviderListToolsApi()
@@ -552,7 +508,7 @@ class TestToolProviderApisCases:
                     return_value=[tool_payload("api_ping")],
                 ),
             ):
-                assert method(api, "t", "u")[0]["name"] == "api_ping"
+                assert method(api, _CONTEXT)[0]["name"] == "api_ping"
 
         def test_update(self, app: Flask) -> None:
             api = ToolApiProviderUpdateApi()
@@ -576,7 +532,7 @@ class TestToolProviderApisCases:
                     return_value={"result": "success"},
                 ) as update_api_tool_provider,
             ):
-                assert method(api, ApiToolProviderUpdatePayload(**payload), "t", "u") == {"result": "success"}
+                assert method(api, ApiToolProviderUpdatePayload(**payload), _CONTEXT) == {"result": "success"}
 
             update_api_tool_provider.assert_called_once()
             assert update_api_tool_provider.call_args.args[4] == emoji_icon()
@@ -593,7 +549,7 @@ class TestToolProviderApisCases:
                 ),
             ):
                 req = ApiToolProviderDeletePayload(provider="p")
-                assert method(api, req, "t", "u")["result"] == "success"
+                assert method(api, req, _CONTEXT)["result"] == "success"
 
         def test_get(self, app: Flask) -> None:
             api = ToolApiProviderGetApi()
@@ -606,7 +562,7 @@ class TestToolProviderApisCases:
                     return_value=api_provider_detail_payload(),
                 ),
             ):
-                assert method(api, "t", "u")["schema"] == "{}"
+                assert method(api, _CONTEXT)["schema"] == "{}"
 
     class TestLists:
         def test_builtin_list(self, app: Flask) -> None:
@@ -620,7 +576,7 @@ class TestToolProviderApisCases:
                     return_value=[provider_entity(provider_id="builtin-1")],
                 ),
             ):
-                assert method(api, "t", make_account())[0]["id"] == "builtin-1"
+                assert method(api, _CONTEXT)[0]["id"] == "builtin-1"
 
         def test_api_list(self, app: Flask) -> None:
             api = ToolApiListApi()
@@ -633,7 +589,7 @@ class TestToolProviderApisCases:
                     return_value=[provider_entity(provider_id="api-1", provider_type="api")],
                 ),
             ):
-                assert method(api, "t")[0]["id"] == "api-1"
+                assert method(api, _CONTEXT)[0]["id"] == "api-1"
 
     class TestLabels:
         def test_labels(self, app: Flask) -> None:
@@ -647,7 +603,7 @@ class TestToolProviderApisCases:
                     return_value=[tool_label_payload()],
                 ),
             ):
-                assert method(api)[0]["name"] == "utilities"
+                assert method(api, _CONTEXT)[0]["name"] == "utilities"
 
     class TestOAuth:
         def test_oauth_no_client(self, app: Flask) -> None:
@@ -662,15 +618,14 @@ class TestToolProviderApisCases:
                 ),
             ):
                 with pytest.raises(Forbidden):
-                    method(api, "t", "u", "provider")
+                    method(api, _CONTEXT, "provider")
 
         def test_oauth_callback_no_cookie(self, app: Flask) -> None:
             api = ToolOAuthCallback()
-            method = unwrap(api.get)
 
             with app.test_request_context("/"):
                 with pytest.raises(Forbidden):
-                    method(api, "provider")
+                    api.get(provider="provider")
 
     class TestOAuthCustomClient:
         def test_save_custom_client(self, app: Flask) -> None:
@@ -685,7 +640,7 @@ class TestToolProviderApisCases:
                 ),
             ):
                 req = ToolOAuthCustomClientPayload(client_params={"a": 1})
-                assert method(api, req, "t", "provider") == {"result": "success"}
+                assert method(api, req, _CONTEXT, "provider") == {"result": "success"}
 
         def test_get_custom_client(self, app: Flask) -> None:
             api = ToolOAuthCustomClient()
@@ -698,7 +653,7 @@ class TestToolProviderApisCases:
                     return_value={"client_id": "x"},
                 ),
             ):
-                assert method(api, "t", "provider") == {"client_id": "x"}
+                assert method(api, _CONTEXT, "provider") == {"client_id": "x"}
 
         def test_delete_custom_client(self, app: Flask) -> None:
             api = ToolOAuthCustomClient()
@@ -711,22 +666,11 @@ class TestToolProviderApisCases:
                     return_value={"result": "success"},
                 ),
             ):
-                assert method(api, "t", "provider") == {"result": "success"}
+                assert method(api, _CONTEXT, "provider") == {"result": "success"}
 
 
-"""Endpoint tests for controllers.console.workspace.tool_providers."""
-
-
-if not hasattr(builtins, "MethodView"):
-    builtins.MethodView = MethodView  # type: ignore[attr-defined]
-
-
-_CONTROLLER_MODULE: ModuleType | None = None
-_WRAPS_MODULE: ModuleType | None = None
-
-
-def _mock_account(user_id: str = "user-123") -> _tool_providers_Account:
-    user = _tool_providers_Account(name="Test User", email=f"{user_id}@example.com")
+def _mock_account(user_id: str = "user-123") -> Account:
+    user = Account(name="Test User", email=f"{user_id}@example.com")
     user.id = _stable_uuid(f"account:{user_id}")
     user.role = TenantAccountRole.NORMAL
     return user
@@ -736,7 +680,7 @@ def _stable_uuid(value: str) -> str:
     return str(uuid5(NAMESPACE_URL, value))
 
 
-def _persist_workspace(session: Session, user: _tool_providers_Account, tenant_name: str) -> Tenant:
+def _persist_workspace(session: Session, user: Account, tenant_name: str) -> Tenant:
     tenant = Tenant(name=tenant_name)
     tenant.id = _stable_uuid(f"tenant:{tenant_name}")
     membership = TenantAccountJoin(
@@ -770,24 +714,7 @@ def _provider_credential(
 
 
 @contextmanager
-def _bind_database_session(session: Session):
-    session_factory = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-    database_session = scoped_session(session_factory)
-    try:
-        with (
-            patch("extensions.ext_database.db.session", database_session),
-            patch(
-                "controllers.console.workspace.tool_providers.application_services",
-                return_value=_credential_registry(session_factory),
-            ),
-        ):
-            yield
-    finally:
-        database_session.remove()
-
-
-@contextmanager
-def _mock_credential_encryption(controller_module: ModuleType):
+def _mock_credential_encryption() -> Generator[None]:
     encrypter = MagicMock()
     encrypter.decrypt.side_effect = lambda credentials: credentials
     encrypter.mask_plugin_credentials.return_value = {"api_key": "[__HIDDEN__]"}
@@ -805,29 +732,18 @@ def _mock_credential_encryption(controller_module: ModuleType):
         yield
 
 
-def _set_current_account(
-    monkeypatch: pytest.MonkeyPatch,
-    controller_module: ModuleType,
-    user: _tool_providers_Account,
-    tenant_id: str,
-) -> None:
-    def _getter():
-        return user, tenant_id
-
-    monkeypatch.setattr(controller_module, "current_account_with_tenant", _getter, raising=False)
-    if _WRAPS_MODULE is not None:
-        monkeypatch.setattr(_WRAPS_MODULE, "current_account_with_tenant", _getter)
-
-    login_module = importlib.import_module("libs.login")
-    monkeypatch.setattr(login_module, "_get_user", lambda: user)
+def _set_current_account(monkeypatch: pytest.MonkeyPatch, user: Account, tenant_id: str) -> None:
+    """Use the actual account resolver with a known workspace and role."""
+    user._current_tenant = make_tenant(tenant_id=tenant_id)
+    monkeypatch.setattr("libs.login.current_user", user)
 
 
 def _i18n(text: str) -> dict[str, str]:
     return {"en_US": text, "zh_Hans": text, "pt_BR": text, "ja_JP": text}
 
 
-def _tool_response(controller_module: ModuleType, name: str = "tool-a") -> tuple[dict, dict]:
-    expected = {
+def _tool_response(controller_module: ModuleType, name: str = "tool-a") -> tuple[dict[str, object], dict[str, object]]:
+    expected: dict[str, object] = {
         "author": "Dify",
         "name": name,
         "label": _i18n(name),
@@ -842,8 +758,8 @@ def _tool_response(controller_module: ModuleType, name: str = "tool-a") -> tuple
 
 def _provider_entity_response(
     controller_module: ModuleType, name: str = "provider", provider_type: str = "builtin"
-) -> tuple[CoreToolProviderApiEntity, dict]:
-    service_payload = {
+) -> tuple[CoreToolProviderApiEntity, dict[str, object]]:
+    service_payload: dict[str, object] = {
         "id": f"{name}-id",
         "author": "Dify",
         "name": name,
@@ -877,8 +793,8 @@ def _provider_entity_response(
 
 def _provider_list_item(
     controller_module: ModuleType, name: str = "provider", provider_type: str = "builtin"
-) -> tuple[dict, dict]:
-    service_payload = {
+) -> tuple[dict[str, object], dict[str, object]]:
+    service_payload: dict[str, object] = {
         "id": f"{name}-id",
         "author": "Dify",
         "name": name,
@@ -895,15 +811,15 @@ def _provider_list_item(
         "tools": [],
         "labels": [],
     }
-    expected = {
+    expected: dict[str, object] = {
         **service_payload,
     }
     provider = controller_module.ToolProviderApiEntityResponse.model_validate(expected)
     return service_payload, provider.model_dump(mode="json", exclude_unset=True)
 
 
-def _provider_config_response(controller_module: ModuleType) -> tuple[dict, dict]:
-    expected = {
+def _provider_config_response(controller_module: ModuleType) -> tuple[dict[str, object], dict[str, object]]:
+    expected: dict[str, object] = {
         "type": "secret-input",
         "name": "api_key",
         "scope": None,
@@ -920,8 +836,8 @@ def _provider_config_response(controller_module: ModuleType) -> tuple[dict, dict
     return config.model_dump(mode="json"), expected
 
 
-def _api_provider_detail_response(controller_module: ModuleType) -> tuple[dict, dict]:
-    expected = {
+def _api_provider_detail_response(controller_module: ModuleType) -> tuple[dict[str, object], dict[str, object]]:
+    expected: dict[str, object] = {
         "schema_type": "openapi",
         "schema": "{}",
         "tools": [],
@@ -936,8 +852,10 @@ def _api_provider_detail_response(controller_module: ModuleType) -> tuple[dict, 
     return detail.model_dump(mode="json", by_alias=True), expected
 
 
-def _tool_label_response(controller_module: ModuleType, name: str = "search") -> tuple[dict, dict]:
-    expected = {"name": name, "label": _i18n(name), "icon": "search"}
+def _tool_label_response(
+    controller_module: ModuleType, name: str = "search"
+) -> tuple[dict[str, object], dict[str, object]]:
+    expected: dict[str, object] = {"name": name, "label": _i18n(name), "icon": "search"}
     label = controller_module.ToolLabel.model_validate(expected)
     return label.model_dump(mode="json"), expected
 
@@ -956,24 +874,27 @@ _OAUTH_PROVIDER_PATH = "langgenius/github/github"
 def _invoke_oauth_start(
     controller_module: ModuleType,
     app: Flask,
-    user: _tool_providers_Account,
-    tenant_id: str,
     *,
     query_string: str = "",
     provider: str = _OAUTH_PROVIDER_PATH,
-):
-    """Call ToolPluginOAuthApi.get bypassing decorators (matches the pattern
-    used by test_builtin_provider_credentials_get_reads_repeated_include_ids)."""
+) -> Response:
+    """Run OAuth start through the admitted manager and preserve the provider path."""
     api = controller_module.ToolPluginOAuthApi()
     path = f"/oauth/plugin/{provider}/tool/authorization-url"
     if query_string:
         path = f"{path}?{query_string}"
     with app.test_request_context(path, method="GET"):
-        return unwrap(api.get)(api, tenant_id, user.id, provider=provider)
+        response = api.get(provider=provider)
+        assert response.get_json() == {"authorization_url": "https://oauth.example.com/authorize"}
+        cookie = response.headers["Set-Cookie"]
+        assert "context_id=ctx-id" in cookie
+        assert "HttpOnly" in cookie
+        assert "SameSite=Lax" in cookie
+        return response
 
 
 @contextmanager
-def _mock_oauth_start_deps(controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch):
+def _mock_oauth_start_deps(monkeypatch: pytest.MonkeyPatch) -> Generator[MagicMock]:
     """Mock everything ToolPluginOAuthApi.get calls out to and capture the
     create_proxy_context kwargs so tests can assert on extra_data."""
     monkeypatch.setattr(
@@ -985,12 +906,8 @@ def _mock_oauth_start_deps(controller_module: ModuleType, monkeypatch: pytest.Mo
     )
     create_proxy_context = MagicMock(return_value="ctx-id")
     monkeypatch.setattr(OAuthProxyService, "create_proxy_context", create_proxy_context)
-    auth_response = MagicMock(authorization_url="https://oauth.example.com/authorize", state="s")
+    auth_response = PluginOAuthAuthorizationUrlResponse(authorization_url="https://oauth.example.com/authorize")
     monkeypatch.setattr(OAuthHandler, "get_authorization_url", MagicMock(return_value=auth_response))
-    # dump_response is called with the pydantic response class; short-circuit it.
-    monkeypatch.setattr(
-        controller_module, "dump_response", lambda _cls, obj: {"authorization_url": obj.authorization_url}
-    )
     yield create_proxy_context
 
 
@@ -1000,7 +917,7 @@ def _invoke_oauth_callback(
     *,
     stored_visibility: str | None,
     provider: str = _OAUTH_PROVIDER_PATH,
-):
+) -> Response:
     api = controller_module.ToolOAuthCallback()
     ctx = {"user_id": "user-oauth", "tenant_id": "tenant-oauth", "plugin_id": "langgenius/github", "provider": "github"}
     if stored_visibility is not None:
@@ -1011,11 +928,11 @@ def _invoke_oauth_callback(
         headers={"Cookie": "context_id=ctx-id"},
     ):
         with patch.object(OAuthProxyService, "use_proxy_context", return_value=ctx):
-            return unwrap(api.get)(api, provider=provider)
+            return api.get(provider=provider)
 
 
 @contextmanager
-def _mock_oauth_callback_deps(monkeypatch: pytest.MonkeyPatch):
+def _mock_oauth_callback_deps(monkeypatch: pytest.MonkeyPatch) -> Generator[MagicMock]:
     """Mock everything ToolOAuthCallback.get calls out to and capture the
     add_builtin_tool_provider kwargs so tests can assert visibility."""
     monkeypatch.setattr(
@@ -1043,66 +960,15 @@ def _mock_oauth_callback_deps(monkeypatch: pytest.MonkeyPatch):
 class TestToolProvidersCases:
     @staticmethod
     @pytest.fixture
-    def app() -> Flask:
-        flask_app = Flask(__name__)
-        flask_app.config["TESTING"] = True
-        return flask_app
-
-    @staticmethod
-    @pytest.fixture
-    def controller_module(
-        monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], sqlite_session_factory
-    ):
-        """
-        Import the controller with auth decorators neutralized only during import.
-
-        The imported view classes retain those no-op decorators after import, so we
-        can restore the original globals immediately and avoid leaking auth patches
-        into unrelated tests such as libs.login unit coverage.
-        """
-
-        module_name = "controllers.console.workspace.tool_providers"
-        global _CONTROLLER_MODULE
-        if _CONTROLLER_MODULE is None:
-
-            def _noop(func):
-                return func
-
-            patch_targets = [
-                ("libs.login.login_required", _noop),
-                ("controllers.console.wraps.setup_required", _noop),
-                ("controllers.console.wraps.account_initialization_required", _noop),
-                ("controllers.console.wraps.is_admin_or_owner_required", _noop),
-                ("controllers.console.wraps.enterprise_license_required", _noop),
-            ]
-            with ExitStack() as stack:
-                for target, value in patch_targets:
-                    stack.enter_context(patch(target, value))
-                _CONTROLLER_MODULE = importlib.import_module(module_name)
-
-        module = _CONTROLLER_MODULE
-
-        # Ensure decorators that consult deployment edition do not reach the database.
-        global _WRAPS_MODULE
-        wraps_module = importlib.import_module("controllers.console.wraps")
-        _WRAPS_MODULE = wraps_module
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-
-        login_module = importlib.import_module("libs.login")
-        monkeypatch.setattr(login_module, "check_csrf_token", lambda *args, **kwargs: None)
-        monkeypatch.setattr(
-            module,
-            "application_services",
-            lambda: _credential_registry(sqlite_session_factory),
-        )
-        return module
+    def controller_module() -> ModuleType:
+        return tool_providers
 
     @staticmethod
     def test_tool_provider_list_calls_service_with_query(
         app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         user = _mock_account()
-        _set_current_account(monkeypatch, controller_module, user, "tenant-456")
+        _set_current_account(monkeypatch, user, "tenant-456")
 
         service_payload, expected_response = _provider_list_item(controller_module, "builtin", "builtin")
         service_mock = MagicMock(return_value=[service_payload])
@@ -1117,10 +983,10 @@ class TestToolProvidersCases:
     @staticmethod
     def test_builtin_provider_add_passes_payload(
         app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         user = _mock_account()
         user.role = TenantAccountRole.ADMIN
-        _set_current_account(monkeypatch, controller_module, user, "tenant-456")
+        _set_current_account(monkeypatch, user, "tenant-456")
 
         payload = {
             "credentials": {"api_key": "sk-test"},
@@ -1152,9 +1018,11 @@ class TestToolProvidersCases:
         )
 
     @staticmethod
-    def test_builtin_provider_tools_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_builtin_provider_tools_get(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account("user-tenant-789")
-        _set_current_account(monkeypatch, controller_module, user, "tenant-789")
+        _set_current_account(monkeypatch, user, "tenant-789")
 
         service_payload, expected_response = _tool_response(controller_module, "tool-a")
         service_mock = MagicMock(return_value=[service_payload])
@@ -1170,9 +1038,11 @@ class TestToolProvidersCases:
         service_mock.assert_called_once_with("tenant-789", "my-provider")
 
     @staticmethod
-    def test_builtin_provider_info_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_builtin_provider_info_get(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account("user-tenant-9")
-        _set_current_account(monkeypatch, controller_module, user, "tenant-9")
+        _set_current_account(monkeypatch, user, "tenant-9")
         service_payload, expected_response = _provider_entity_response(controller_module, "demo", "builtin")
         service_mock = MagicMock(return_value=service_payload)
         monkeypatch.setattr(BuiltinToolManageService, "get_builtin_tool_provider_info", service_mock)
@@ -1186,9 +1056,9 @@ class TestToolProvidersCases:
     @staticmethod
     def test_builtin_provider_info_uses_core_to_dict_tool_projection(
         app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         user = _mock_account("user-tenant-9")
-        _set_current_account(monkeypatch, controller_module, user, "tenant-9")
+        _set_current_account(monkeypatch, user, "tenant-9")
         tool_parameter = ToolParameter(
             name="system_files",
             label=I18nObject(en_US="System Files", zh_Hans="System Files"),
@@ -1231,17 +1101,12 @@ class TestToolProvidersCases:
         assert "original_credentials" not in resp
 
     @staticmethod
-    @pytest.mark.parametrize(
-        "sqlite_session",
-        [(_tool_providers_Account, Tenant, TenantAccountJoin, BuiltinToolProvider, CredentialPermission)],
-        indirect=True,
-    )
     def test_builtin_provider_credentials_get(
         app: Flask,
         controller_module: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
-    ):
+    ) -> None:
         user = _mock_account("user-tenant-cred")
         tenant = _persist_workspace(sqlite_session, user, "tenant-cred")
         credential = _provider_credential(
@@ -1258,11 +1123,10 @@ class TestToolProvidersCases:
         )
         sqlite_session.add_all([credential, other_tenant, other_credential])
         sqlite_session.commit()
-        _set_current_account(monkeypatch, controller_module, user, tenant.id)
+        _set_current_account(monkeypatch, user, tenant.id)
 
         with (
-            _bind_database_session(sqlite_session),
-            _mock_credential_encryption(controller_module),
+            _mock_credential_encryption(),
             app.test_request_context("/creds", method="GET"),
         ):
             response = controller_module.ToolBuiltinProviderGetCredentialsApi().get(provider="demo")
@@ -1274,17 +1138,12 @@ class TestToolProvidersCases:
         assert other_credential.id not in {item["id"] for item in response}
 
     @staticmethod
-    @pytest.mark.parametrize(
-        "sqlite_session",
-        [(_tool_providers_Account, Tenant, TenantAccountJoin, BuiltinToolProvider, CredentialPermission)],
-        indirect=True,
-    )
     def test_builtin_provider_credentials_get_reads_repeated_include_ids(
         app: Flask,
         controller_module: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
-    ):
+    ) -> None:
         user = _mock_account("user-tenant-cred")
         tenant = _persist_workspace(sqlite_session, user, "tenant-cred")
         visible_credential = _provider_credential(
@@ -1307,25 +1166,27 @@ class TestToolProvidersCases:
         sqlite_session.add_all([visible_credential, other_user, other_membership, borrowed_credential])
         sqlite_session.commit()
 
+        _set_current_account(monkeypatch, user, tenant.id)
         request_path = (
             f"/creds?include_credential_ids={visible_credential.id}&include_credential_ids={borrowed_credential.id}"
         )
         with (
-            _bind_database_session(sqlite_session),
-            _mock_credential_encryption(controller_module),
+            _mock_credential_encryption(),
             app.test_request_context(request_path, method="GET"),
         ):
             api = controller_module.ToolBuiltinProviderGetCredentialsApi()
-            response = unwrap(api.get)(api, tenant.id, user, provider="demo")
+            response = api.get(provider="demo")
 
         assert [item["id"] for item in response] == [visible_credential.id, borrowed_credential.id]
         assert response[0]["from_other_member"] is False
         assert response[1]["from_other_member"] is True
 
     @staticmethod
-    def test_api_provider_remote_schema_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_api_provider_remote_schema_get(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account()
-        _set_current_account(monkeypatch, controller_module, user, "tenant-10")
+        _set_current_account(monkeypatch, user, "tenant-10")
         openapi_schema = '{"openapi":"3.0.0","info":{"title":"Demo API","version":"1.0.0"},"paths":{}}'
         service_mock = MagicMock(return_value={"schema": openapi_schema})
         monkeypatch.setattr(controller_module.ApiToolManageService, "get_api_tool_provider_remote_schema", service_mock)
@@ -1337,9 +1198,11 @@ class TestToolProvidersCases:
         service_mock.assert_called_once_with(user.id, "tenant-10", "https://example.com/")
 
     @staticmethod
-    def test_api_provider_list_tools_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_api_provider_list_tools_get(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account()
-        _set_current_account(monkeypatch, controller_module, user, "tenant-11")
+        _set_current_account(monkeypatch, user, "tenant-11")
         service_payload, expected_response = _tool_response(controller_module, "t")
         service_mock = MagicMock(return_value=[service_payload])
         monkeypatch.setattr(controller_module.ApiToolManageService, "list_api_tool_provider_tools", service_mock)
@@ -1351,13 +1214,15 @@ class TestToolProvidersCases:
         service_mock.assert_called_once_with(user.id, "tenant-11", "foo")
 
     @staticmethod
-    def test_api_provider_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_api_provider_get(app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
         user = _mock_account()
-        _set_current_account(monkeypatch, controller_module, user, "tenant-12")
+        _set_current_account(monkeypatch, user, "tenant-12")
         service_payload, expected_response = _api_provider_detail_response(controller_module)
         providers = {("tenant-12", "foo"): service_payload}
 
-        def get_api_tool_provider(_self: ApiToolManageService, user_id: str, tenant_id: str, provider: str) -> dict:
+        def get_api_tool_provider(
+            _self: ApiToolManageService, user_id: str, tenant_id: str, provider: str
+        ) -> dict[str, object]:
             """Serve the providers above; unknown ones raise like the real service."""
             if (tenant_id, provider) not in providers:
                 raise ValueError(f"you have not added provider {provider}")
@@ -1371,9 +1236,11 @@ class TestToolProvidersCases:
         assert resp == expected_response
 
     @staticmethod
-    def test_builtin_provider_credentials_schema_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_builtin_provider_credentials_schema_get(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         user = _mock_account("user-tenant-13")
-        _set_current_account(monkeypatch, controller_module, user, "tenant-13")
+        _set_current_account(monkeypatch, user, "tenant-13")
         service_payload, expected_response = _provider_config_response(controller_module)
         service_mock = MagicMock(return_value=[service_payload])
         monkeypatch.setattr(
@@ -1391,9 +1258,9 @@ class TestToolProvidersCases:
         service_mock.assert_called_once()
 
     @staticmethod
-    def test_builtin_tools_list(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_builtin_tools_list(app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
         user = _mock_account()
-        _set_current_account(monkeypatch, controller_module, user, "tenant-bt")
+        _set_current_account(monkeypatch, user, "tenant-bt")
 
         provider, expected_response = _provider_entity_response(controller_module, "builtin", "builtin")
         monkeypatch.setattr(
@@ -1408,9 +1275,9 @@ class TestToolProvidersCases:
         assert resp == [expected_response]
 
     @staticmethod
-    def test_api_tools_list(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_api_tools_list(app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
         user = _mock_account("user-tenant-api")
-        _set_current_account(monkeypatch, controller_module, user, "tenant-api")
+        _set_current_account(monkeypatch, user, "tenant-api")
 
         provider, expected_response = _provider_entity_response(controller_module, "api", "api")
         monkeypatch.setattr(
@@ -1425,9 +1292,9 @@ class TestToolProvidersCases:
         assert resp == [expected_response]
 
     @staticmethod
-    def test_tool_labels_list(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
+    def test_tool_labels_list(app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
         user = _mock_account("user-label")
-        _set_current_account(monkeypatch, controller_module, user, "tenant-labels")
+        _set_current_account(monkeypatch, user, "tenant-labels")
         service_payload, expected_response = _tool_label_response(controller_module, "a")
         monkeypatch.setattr(controller_module.ToolLabelsService, "list_tool_labels", lambda: [service_payload])
 
@@ -1450,16 +1317,15 @@ class TestToolProvidersCases:
         monkeypatch: pytest.MonkeyPatch,
         query_visibility: str,
         expected_stored: str,
-    ):
+    ) -> None:
         user = _mock_account("user-oauth")
-        _set_current_account(monkeypatch, controller_module, user, "tenant-oauth")
+        user.role = TenantAccountRole.ADMIN
+        _set_current_account(monkeypatch, user, "tenant-oauth")
 
-        with _mock_oauth_start_deps(controller_module, monkeypatch) as create_proxy_context:
+        with _mock_oauth_start_deps(monkeypatch) as create_proxy_context:
             _invoke_oauth_start(
                 controller_module,
                 app,
-                user,
-                "tenant-oauth",
                 query_string=f"visibility={query_visibility}",
             )
 
@@ -1476,18 +1342,17 @@ class TestToolProvidersCases:
         controller_module: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
         query_string: str,
-    ):
+    ) -> None:
         """Missing, partial_members (rejected for plugin creds), and garbage inputs
         all collapse to only_me — OAuth tokens are personal by default."""
         user = _mock_account("user-oauth-fallback")
-        _set_current_account(monkeypatch, controller_module, user, "tenant-oauth")
+        user.role = TenantAccountRole.ADMIN
+        _set_current_account(monkeypatch, user, "tenant-oauth")
 
-        with _mock_oauth_start_deps(controller_module, monkeypatch) as create_proxy_context:
+        with _mock_oauth_start_deps(monkeypatch) as create_proxy_context:
             _invoke_oauth_start(
                 controller_module,
                 app,
-                user,
-                "tenant-oauth",
                 query_string=query_string,
             )
 
@@ -1519,7 +1384,7 @@ class TestToolProvidersCases:
         api = controller_module.ToolOAuthCallback()
         with app.test_request_context("/", headers={"Cookie": "context_id=ctx-id"}):
             with pytest.raises(Forbidden, match="Plugin changed"):
-                unwrap(api.get)(api, provider=_OAUTH_PROVIDER_PATH)
+                api.get(provider=_OAUTH_PROVIDER_PATH)
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -1535,7 +1400,7 @@ class TestToolProvidersCases:
         monkeypatch: pytest.MonkeyPatch,
         stored: str,
         expected: str,
-    ):
+    ) -> None:
         with _mock_oauth_callback_deps(monkeypatch) as add_provider:
             response = _invoke_oauth_callback(controller_module, app, stored_visibility=stored)
 
@@ -1555,7 +1420,7 @@ class TestToolProvidersCases:
         controller_module: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
         stored: str | None,
-    ):
+    ) -> None:
         """Older proxy contexts (pre-feature) and anything unexpected must default
         to only_me — matches the safe-default we apply on the start endpoint."""
         with _mock_oauth_callback_deps(monkeypatch) as add_provider:
@@ -1563,3 +1428,87 @@ class TestToolProvidersCases:
 
         _, kwargs = add_provider.call_args
         assert kwargs["visibility"] == "only_me"
+
+
+# spec: workspace-rbac/legacy-workspace-roles-govern-access-when-rbac-is-disabled
+@pytest.mark.parametrize(
+    ("handler", "permission"),
+    [
+        (ToolBuiltinProviderAddApi().post, RBACPermission.CREDENTIAL_CREATE),
+        (ToolBuiltinProviderDeleteApi().post, RBACPermission.CREDENTIAL_MANAGE),
+        (ToolBuiltinProviderUpdateApi().post, RBACPermission.CREDENTIAL_MANAGE),
+        (ToolBuiltinProviderSetDefaultApi().post, RBACPermission.CREDENTIAL_USE),
+        (ToolPluginOAuthApi().get, RBACPermission.CREDENTIAL_MANAGE),
+        (ToolOAuthCustomClient().post, RBACPermission.CREDENTIAL_MANAGE),
+        (ToolOAuthCustomClient().get, RBACPermission.CREDENTIAL_MANAGE),
+        (ToolOAuthCustomClient().delete, RBACPermission.CREDENTIAL_MANAGE),
+        (ToolApiProviderAddApi().post, RBACPermission.TOOL_MANAGE),
+        (ToolApiProviderUpdateApi().post, RBACPermission.TOOL_MANAGE),
+        (ToolApiProviderDeleteApi().post, RBACPermission.TOOL_MANAGE),
+        (workflow_tools.ToolWorkflowProviderCreateApi().post, RBACPermission.TOOL_MANAGE),
+        (workflow_tools.ToolWorkflowProviderUpdateApi().post, RBACPermission.TOOL_MANAGE),
+        (workflow_tools.ToolWorkflowProviderDeleteApi().post, RBACPermission.TOOL_MANAGE),
+    ],
+    ids=lambda value: getattr(value, "__qualname__", str(value)),
+)
+def test_management_permission_precedes_initialization_and_payload(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    rbac_domain: RBACDomain,
+    handler: Callable[..., object],
+    permission: RBACPermission,
+) -> None:
+    """Reject non-managers first. Under RBAC use the declared workspace scene even for a normal member."""
+    user = _mock_account()
+    user.status = AccountStatus.UNINITIALIZED
+    _set_current_account(monkeypatch, user, "tenant")
+    [check] = rbac_checks(handler)
+    assert check.scene == permission
+    assert isinstance(check.locator, Workspace)
+    with app.test_request_context("/", method=handler.__name__.upper(), json={}):
+        with pytest.raises(Forbidden):
+            handler()
+        user.role = TenantAccountRole.ADMIN
+        with pytest.raises(AccountNotInitializedError):
+            handler()
+        assert rbac_domain.transport.requests == []
+        config_overrides(RBAC_ENABLED=True)
+        rbac_domain.transport.response = {"allowed": False}
+        with pytest.raises(Forbidden):
+            handler()
+        assert rbac_domain.transport.only_request.json == {
+            "tenant_id": "tenant",
+            "account_id": user.id,
+            "scene": permission.value,
+        }
+        user.role = TenantAccountRole.NORMAL
+        rbac_domain.transport.response = {"allowed": True}
+        with pytest.raises(AccountNotInitializedError):
+            handler()
+
+
+def test_tool_labels_check_initialization_before_license(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An uninitialized account fails before the deployment's force-logout response."""
+    user = _mock_account()
+    _set_current_account(monkeypatch, user, "tenant")
+    monkeypatch.setattr(SystemFeatureService, "allows_console_license_access", staticmethod(lambda: False))
+    user.status = AccountStatus.UNINITIALIZED
+    with app.test_request_context("/tool-labels"):
+        with pytest.raises(AccountNotInitializedError):
+            ToolLabelsApi().get()
+        user.status = AccountStatus.ACTIVE
+        with pytest.raises(UnauthorizedAndForceLogout):
+            ToolLabelsApi().get()
+
+
+def test_missing_csrf_precedes_tool_permissions(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], rbac_domain: RBACDomain
+) -> None:
+    """A browser request missing its CSRF proof cannot reach workspace authorization or payload validation."""
+    config_overrides(LOGIN_DISABLED=False, RBAC_ENABLED=True)
+    _set_current_account(monkeypatch, _mock_account(), "tenant")
+    with app.test_request_context("/console/api/workspaces/current/tool-provider/api/add", method="POST", json={}):
+        with pytest.raises(Unauthorized, match="CSRF token"):
+            ToolApiProviderAddApi().post()
+    assert rbac_domain.transport.requests == []

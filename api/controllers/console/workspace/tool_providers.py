@@ -1,10 +1,10 @@
 import io
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Any, Concatenate, Literal, cast
 from urllib.parse import urlparse
 
-from flask import make_response, redirect, request, send_file
+from flask import Response, make_response, redirect, request, send_file
 from flask_restx import Resource
 from pydantic import (
     BaseModel,
@@ -21,7 +21,7 @@ from controllers.common.end_user_connection_oauth import redirect_end_user_conne
 from controllers.common.end_user_connections import ConnectionOAuthHTTPError
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.mcp_providers import provider_input
-from controllers.common.rbac import RBACCheck, Workspace
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
@@ -31,28 +31,20 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
-    RBACPermission,
     account_initialization_required,
-    enterprise_license_required,
-    is_admin_or_owner_required,
     model_validate,
-    rbac_permission_required,
     setup_required,
-    with_current_tenant_id,
-    with_current_user,
-    with_current_user_id,
 )
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse
+from enums.account import TenantAccountRole
 from enums.credentials import CredentialType
 from enums.tool import ApiProviderSchemaType, ToolProviderType
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from libs.login import login_required
 from libs.plugin_oauth_request import serialize_oauth_callback
 from machinery.context import RequestContext
-from models import Account
 from runtime_contracts.i18n import I18nObject
 from runtime_contracts.mcp.provider import IdentityMode, MCPAuthentication, MCPConfiguration
 from runtime_contracts.provider_entities import ProviderConfig
@@ -65,6 +57,28 @@ from services.tools.builtin_contracts import ToolProviderCredentialApiEntity, To
 from services.tools.mcp_providers import ProviderKey
 from services.tools.oauth import ToolOAuthDeniedError
 from services.tools.tool_labels_service import ToolLabelsService
+
+
+def tool_management_admission[T, **P, R](
+    permission: RBACPermission,
+) -> Callable[[Callable[Concatenate[T, RequestContext, P], R]], Callable[Concatenate[T, P], R | Response]]:
+    """Require workspace management access before checking initialization or validating the request.
+
+    With RBAC enabled the supplied workspace permission replaces the owner or admin role check.
+    The icon and callback endpoints have separate public access rules.
+    """
+
+    def admit(
+        view: Callable[Concatenate[T, RequestContext, P], R],
+    ) -> Callable[Concatenate[T, P], R | Response]:
+        """Pass only the admitted workspace and account to the handler after both checks succeed."""
+        return console_account_admission(
+            require_initialized=False,
+            allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN}),
+            rbac_checks=(RBACCheck(permission, Workspace()),),
+        )(account_initialization_required(view))
+
+    return admit
 
 
 def _api_tools() -> ApiToolManageService:
@@ -380,16 +394,13 @@ class ToolProviderListApi(Resource):
     @console_ns.response(
         200, "Tool providers retrieved successfully", console_ns.models[ToolProviderListResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
+    @console_account_admission()
+    def get(self, context: RequestContext):
         query = query_params_from_request(ToolProviderListQuery)
 
         return _dump_tool_provider_payload_list(
             application_services().tool_providers.list_tool_providers(
-                tenant_id, cast(ToolProviderTypeApiLiteral | None, query.type)
+                context.active_workspace_id, cast(ToolProviderTypeApiLiteral | None, query.type)
             ),
         )
 
@@ -401,15 +412,12 @@ class ToolBuiltinProviderListToolsApi(Resource):
         "Builtin provider tools retrieved successfully",
         console_ns.models[ToolApiListResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, tenant_id: str, provider: str):
+    @console_account_admission()
+    def get(self, context: RequestContext, provider: str):
         return dump_response(
             ToolApiListResponse,
             application_services().builtin_tools.catalog.list_builtin_tool_provider_tools(
-                tenant_id,
+                context.active_workspace_id,
                 provider,
             ),
         )
@@ -422,13 +430,12 @@ class ToolBuiltinProviderInfoApi(Resource):
         "Builtin provider info retrieved successfully",
         console_ns.models[ToolProviderApiEntityResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, tenant_id: str, provider: str):
+    @console_account_admission()
+    def get(self, context: RequestContext, provider: str):
         return _dump_tool_provider_payload(
-            application_services().builtin_tools.catalog.get_builtin_tool_provider_info(tenant_id, provider).to_dict()
+            application_services()
+            .builtin_tools.catalog.get_builtin_tool_provider_info(context.active_workspace_id, provider)
+            .to_dict()
         )
 
 
@@ -440,18 +447,13 @@ class ToolBuiltinProviderDeleteApi(Resource):
         "Builtin provider credential deleted successfully",
         console_ns.models[SimpleResultResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @tool_management_admission(RBACPermission.CREDENTIAL_MANAGE)
     @model_validate(BuiltinToolCredentialDeletePayload)
-    def post(self, req_data: BuiltinToolCredentialDeletePayload, tenant_id: str, provider: str):
+    def post(self, req_data: BuiltinToolCredentialDeletePayload, context: RequestContext, provider: str):
         return dump_response(
             SimpleResultResponse,
             application_services().builtin_tools.credentials.delete_builtin_tool_provider(
-                tenant_id,
+                context.active_workspace_id,
                 provider,
                 req_data.credential_id,
             ),
@@ -466,15 +468,9 @@ class ToolBuiltinProviderAddApi(Resource):
         "Builtin provider added successfully",
         console_ns.models[BuiltinToolProviderCreateResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_CREATE, Workspace()))
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
+    @tool_management_admission(RBACPermission.CREDENTIAL_CREATE)
     @model_validate(BuiltinToolAddPayload)
-    def post(self, req_data: BuiltinToolAddPayload, tenant_id: str, user: Account, provider: str):
+    def post(self, req_data: BuiltinToolAddPayload, context: RequestContext, provider: str):
         """Create a credential for the admitted member and return its persisted ID.
 
         Requires validated credentials and Workspace creation permission. Success
@@ -484,8 +480,8 @@ class ToolBuiltinProviderAddApi(Resource):
         return dump_response(
             BuiltinToolProviderCreateResponse,
             application_services().builtin_tools.credentials.add_builtin_tool_provider(
-                user_id=user.id,
-                tenant_id=tenant_id,
+                user_id=context.account_id,
+                tenant_id=context.active_workspace_id,
                 provider=provider,
                 credentials=req_data.credentials,
                 name=req_data.name,
@@ -503,18 +499,12 @@ class ToolBuiltinProviderUpdateApi(Resource):
         "Builtin provider updated successfully",
         console_ns.models[SimpleResultResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
+    @tool_management_admission(RBACPermission.CREDENTIAL_MANAGE)
     @model_validate(BuiltinToolUpdatePayload)
-    def post(self, req_data: BuiltinToolUpdatePayload, tenant_id: str, user: Account, provider: str):
+    def post(self, req_data: BuiltinToolUpdatePayload, context: RequestContext, provider: str):
         result = application_services().builtin_tools.credentials.update_builtin_tool_provider(
-            user_id=user.id,
-            tenant_id=tenant_id,
+            user_id=context.account_id,
+            tenant_id=context.active_workspace_id,
             provider=provider,
             credential_id=req_data.credential_id,
             credentials=req_data.credentials,
@@ -531,12 +521,8 @@ class ToolBuiltinProviderGetCredentialsApi(Resource):
         "Builtin provider credentials retrieved successfully",
         console_ns.models[ToolProviderCredentialListResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    def get(self, tenant_id: str, user: Account, provider: str):
+    @console_account_admission()
+    def get(self, context: RequestContext, provider: str):
         # Optional list of credential IDs to include even if visibility would hide them
         # (used when a workflow/agent node still references another member's only_me credential).
         query = query_params_from_request(
@@ -547,9 +533,9 @@ class ToolBuiltinProviderGetCredentialsApi(Resource):
         return dump_response(
             ToolProviderCredentialListResponse,
             application_services().builtin_tools.credentials.get_builtin_tool_provider_credentials(
-                tenant_id=tenant_id,
+                tenant_id=context.active_workspace_id,
                 provider_name=provider,
-                user_id=user.id,
+                user_id=context.account_id,
                 include_credential_ids=query.include_credential_ids or None,
             ),
         )
@@ -570,20 +556,14 @@ class ToolBuiltinProviderIconApi(Resource):
 class ToolApiProviderAddApi(Resource):
     @console_ns.expect(console_ns.models[ApiToolProviderAddPayload.__name__])
     @console_ns.response(200, "API provider added successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.TOOL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @tool_management_admission(RBACPermission.TOOL_MANAGE)
     @model_validate(ApiToolProviderAddPayload)
-    def post(self, req_data: ApiToolProviderAddPayload, tenant_id: str, user_id: str):
+    def post(self, req_data: ApiToolProviderAddPayload, context: RequestContext):
         return dump_response(
             SimpleResultResponse,
             _api_tools().create_api_tool_provider(
-                user_id,
-                tenant_id,
+                context.account_id,
+                context.active_workspace_id,
                 req_data.provider,
                 req_data.icon.model_dump(mode="json"),
                 req_data.credentials,
@@ -604,19 +584,15 @@ class ToolApiProviderGetRemoteSchemaApi(Resource):
         "Remote API provider schema retrieved successfully",
         console_ns.models[ApiProviderRemoteSchemaResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
-    def get(self, tenant_id: str, user_id: str):
+    @console_account_admission()
+    def get(self, context: RequestContext):
         query = query_params_from_request(UrlQuery)
 
         return dump_response(
             ApiProviderRemoteSchemaResponse,
             _api_tools().get_api_tool_provider_remote_schema(
-                user_id,
-                tenant_id,
+                context.account_id,
+                context.active_workspace_id,
                 str(query.url),
             ),
         )
@@ -628,19 +604,15 @@ class ToolApiProviderListToolsApi(Resource):
     @console_ns.response(
         200, "API provider tools retrieved successfully", console_ns.models[ToolApiListResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
-    def get(self, tenant_id: str, user_id: str):
+    @console_account_admission()
+    def get(self, context: RequestContext):
         query = query_params_from_request(ProviderQuery)
 
         return dump_response(
             ToolApiListResponse,
             _api_tools().list_api_tool_provider_tools(
-                user_id,
-                tenant_id,
+                context.account_id,
+                context.active_workspace_id,
                 query.provider,
             ),
         )
@@ -650,20 +622,14 @@ class ToolApiProviderListToolsApi(Resource):
 class ToolApiProviderUpdateApi(Resource):
     @console_ns.expect(console_ns.models[ApiToolProviderUpdatePayload.__name__])
     @console_ns.response(200, "API provider updated successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.TOOL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @tool_management_admission(RBACPermission.TOOL_MANAGE)
     @model_validate(ApiToolProviderUpdatePayload)
-    def post(self, req_data: ApiToolProviderUpdatePayload, tenant_id: str, user_id: str):
+    def post(self, req_data: ApiToolProviderUpdatePayload, context: RequestContext):
         return dump_response(
             SimpleResultResponse,
             _api_tools().update_api_tool_provider(
-                user_id,
-                tenant_id,
+                context.account_id,
+                context.active_workspace_id,
                 req_data.provider,
                 req_data.original_provider,
                 req_data.icon.model_dump(mode="json"),
@@ -681,20 +647,14 @@ class ToolApiProviderUpdateApi(Resource):
 class ToolApiProviderDeleteApi(Resource):
     @console_ns.expect(console_ns.models[ApiToolProviderDeletePayload.__name__])
     @console_ns.response(200, "API provider deleted successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.TOOL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @tool_management_admission(RBACPermission.TOOL_MANAGE)
     @model_validate(ApiToolProviderDeletePayload)
-    def post(self, req_data: ApiToolProviderDeletePayload, tenant_id: str, user_id: str):
+    def post(self, req_data: ApiToolProviderDeletePayload, context: RequestContext):
         return dump_response(
             SimpleResultResponse,
             _api_tools().delete_api_tool_provider(
-                user_id,
-                tenant_id,
+                context.account_id,
+                context.active_workspace_id,
                 req_data.provider,
             ),
         )
@@ -706,15 +666,11 @@ class ToolApiProviderGetApi(Resource):
     @console_ns.response(
         200, "API provider retrieved successfully", console_ns.models[ApiProviderDetailResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
-    def get(self, tenant_id: str, user_id: str):
+    @console_account_admission()
+    def get(self, context: RequestContext):
         query = query_params_from_request(ProviderQuery)
 
-        provider = _api_tools().get_api_tool_provider(user_id, tenant_id, query.provider)
+        provider = _api_tools().get_api_tool_provider(context.account_id, context.active_workspace_id, query.provider)
         return dump_response(ApiProviderDetailResponse, provider)
 
 
@@ -725,15 +681,12 @@ class ToolBuiltinProviderCredentialsSchemaApi(Resource):
         "Builtin provider credential schema retrieved successfully",
         console_ns.models[ProviderConfigListResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, tenant_id: str, provider, credential_type):
+    @console_account_admission()
+    def get(self, context: RequestContext, provider: str, credential_type: str):
         return dump_response(
             ProviderConfigListResponse,
             application_services().builtin_tools.catalog.list_builtin_provider_credentials_schema(
-                provider, CredentialType.of(credential_type), tenant_id
+                provider, CredentialType.of(credential_type), context.active_workspace_id
             ),
         )
 
@@ -742,11 +695,9 @@ class ToolBuiltinProviderCredentialsSchemaApi(Resource):
 class ToolApiProviderSchemaApi(Resource):
     @console_ns.expect(console_ns.models[ApiToolSchemaPayload.__name__])
     @console_ns.response(200, "API schema parsed successfully", console_ns.models[ApiSchemaParseResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
+    @console_account_admission()
     @model_validate(ApiToolSchemaPayload)
-    def post(self, req_data: ApiToolSchemaPayload):
+    def post(self, req_data: ApiToolSchemaPayload, _context: RequestContext):
         return dump_response(ApiSchemaParseResponse, _api_tools().parser_api_schema(schema=req_data.schema_))
 
 
@@ -758,16 +709,13 @@ class ToolApiProviderPreviousTestApi(Resource):
         "API tool test preview completed successfully",
         console_ns.models[ApiToolPreviewResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(ApiToolTestPayload)
-    def post(self, req_data: ApiToolTestPayload, current_tenant_id: str):
+    def post(self, req_data: ApiToolTestPayload, context: RequestContext):
         return dump_response(
             ApiToolPreviewResponse,
             _api_tools().test_api_tool_preview(
-                current_tenant_id,
+                context.active_workspace_id,
                 req_data.provider_name or "",
                 req_data.tool_name,
                 req_data.credentials,
@@ -783,18 +731,14 @@ class ToolBuiltinListApi(Resource):
     @console_ns.response(
         200, "Builtin tools retrieved successfully", console_ns.models[ToolProviderListResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    def get(self, tenant_id: str, user: Account):
+    @console_account_admission()
+    def get(self, context: RequestContext):
         return _dump_tool_provider_payload_list(
             [
                 provider.to_dict()
                 for provider in application_services().builtin_tools.catalog.list_builtin_tools(
-                    user.id,
-                    tenant_id,
+                    context.account_id,
+                    context.active_workspace_id,
                 )
             ],
         )
@@ -803,16 +747,13 @@ class ToolBuiltinListApi(Resource):
 @console_ns.route("/workspaces/current/tools/api")
 class ToolApiListApi(Resource):
     @console_ns.response(200, "API tools retrieved successfully", console_ns.models[ToolProviderListResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
+    @console_account_admission()
+    def get(self, context: RequestContext):
         return _dump_tool_provider_payload_list(
             [
                 provider.to_dict()
                 for provider in _api_tools().list_api_tools(
-                    tenant_id,
+                    context.active_workspace_id,
                 )
             ],
         )
@@ -821,11 +762,8 @@ class ToolApiListApi(Resource):
 @console_ns.route("/workspaces/current/tool-labels")
 class ToolLabelsApi(Resource):
     @console_ns.response(200, "Tool labels retrieved successfully", console_ns.models[ToolLabelListResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @enterprise_license_required
-    def get(self):
+    @console_account_admission(require_valid_enterprise_license=True)
+    def get(self, _context: RequestContext):
         return dump_response(ToolLabelListResponse, ToolLabelsService.list_tool_labels())
 
 
@@ -837,18 +775,12 @@ class ToolPluginOAuthApi(Resource):
         "Tool OAuth authorization URL generated successfully",
         console_ns.models[PluginOAuthAuthorizationUrlResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
-    def get(self, tenant_id: str, user_id: str, provider: str):
+    @tool_management_admission(RBACPermission.CREDENTIAL_MANAGE)
+    def get(self, context: RequestContext, provider: str):
         oauth = application_services().builtin_tools.oauth
         try:
             context_id, authorization_url_response = oauth.authorize(
-                tenant_id, user_id, provider, request.args.get("visibility")
+                context.active_workspace_id, context.account_id, provider, request.args.get("visibility")
             )
         except ToolOAuthDeniedError as error:
             raise Forbidden(str(error)) from error
@@ -901,18 +833,13 @@ class ToolOAuthCallback(Resource):
 class ToolBuiltinProviderSetDefaultApi(Resource):
     @console_ns.expect(console_ns.models[BuiltinProviderDefaultCredentialPayload.__name__])
     @console_ns.response(200, "Default credential set successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_USE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @tool_management_admission(RBACPermission.CREDENTIAL_USE)
     @model_validate(BuiltinProviderDefaultCredentialPayload)
-    def post(self, req_data: BuiltinProviderDefaultCredentialPayload, current_tenant_id: str, provider: str):
+    def post(self, req_data: BuiltinProviderDefaultCredentialPayload, context: RequestContext, provider: str):
         return dump_response(
             SimpleResultResponse,
             application_services().builtin_tools.credentials.set_default_provider(
-                tenant_id=current_tenant_id, provider=provider, id=req_data.id
+                tenant_id=context.active_workspace_id, provider=provider, id=req_data.id
             ),
         )
 
@@ -923,18 +850,13 @@ class ToolOAuthCustomClient(Resource):
     @console_ns.response(
         200, "Custom OAuth client saved successfully", console_ns.models[SimpleResultResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @tool_management_admission(RBACPermission.CREDENTIAL_MANAGE)
     @model_validate(ToolOAuthCustomClientPayload)
-    def post(self, req_data: ToolOAuthCustomClientPayload, tenant_id: str, provider: str):
+    def post(self, req_data: ToolOAuthCustomClientPayload, context: RequestContext, provider: str):
         return dump_response(
             SimpleResultResponse,
             application_services().builtin_tools.catalog.save_custom_oauth_client_params(
-                tenant_id=tenant_id,
+                tenant_id=context.active_workspace_id,
                 provider=provider,
                 client_params=req_data.client_params or {},
                 enable_oauth_custom_client=req_data.enable_oauth_custom_client
@@ -947,31 +869,21 @@ class ToolOAuthCustomClient(Resource):
         200,
         "Custom OAuth client retrieved successfully",
     )
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, current_tenant_id: str, provider: str):
+    @tool_management_admission(RBACPermission.CREDENTIAL_MANAGE)
+    def get(self, context: RequestContext, provider: str):
         return application_services().builtin_tools.catalog.get_custom_oauth_client_params(
-            tenant_id=current_tenant_id, provider=provider
+            tenant_id=context.active_workspace_id, provider=provider
         )
 
     @console_ns.response(
         200, "Custom OAuth client deleted successfully", console_ns.models[SimpleResultResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
-    def delete(self, current_tenant_id: str, provider: str):
+    @tool_management_admission(RBACPermission.CREDENTIAL_MANAGE)
+    def delete(self, context: RequestContext, provider: str):
         return dump_response(
             SimpleResultResponse,
             application_services().builtin_tools.catalog.delete_custom_oauth_client_params(
-                tenant_id=current_tenant_id, provider=provider
+                tenant_id=context.active_workspace_id, provider=provider
             ),
         )
 
@@ -983,15 +895,12 @@ class ToolBuiltinProviderGetOauthClientSchemaApi(Resource):
         "Builtin provider OAuth client schema retrieved successfully",
         console_ns.models[BuiltinProviderOAuthClientSchemaResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, current_tenant_id: str, provider: str):
+    @console_account_admission()
+    def get(self, context: RequestContext, provider: str):
         return dump_response(
             BuiltinProviderOAuthClientSchemaResponse,
             application_services().builtin_tools.catalog.get_builtin_tool_provider_oauth_client_schema(
-                tenant_id=current_tenant_id, provider_name=provider
+                tenant_id=context.active_workspace_id, provider_name=provider
             ),
         )
 
@@ -1004,12 +913,8 @@ class ToolBuiltinProviderGetCredentialInfoApi(Resource):
         "Builtin provider credential info retrieved successfully",
         console_ns.models[ToolProviderCredentialInfoApiEntity.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    def get(self, tenant_id: str, user: Account, provider: str):
+    @console_account_admission()
+    def get(self, context: RequestContext, provider: str):
         query = query_params_from_request(
             BuiltinCredentialListQuery,
             list_fields=("include_credential_ids",),
@@ -1018,9 +923,9 @@ class ToolBuiltinProviderGetCredentialInfoApi(Resource):
         return dump_response(
             ToolProviderCredentialInfoApiEntity,
             application_services().builtin_tools.credentials.get_builtin_tool_provider_credential_info(
-                tenant_id=tenant_id,
+                tenant_id=context.active_workspace_id,
                 provider=provider,
-                user_id=user.id,
+                user_id=context.account_id,
                 include_credential_ids=query.include_credential_ids or None,
             ),
         )

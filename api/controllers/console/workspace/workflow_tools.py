@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from werkzeug.exceptions import BadRequest
 
 from controllers.common.fields import SimpleResultResponse
-from controllers.common.rbac import RBACCheck, Workspace
+from controllers.common.rbac import RBACPermission
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
@@ -21,21 +21,12 @@ from controllers.console.workspace.tool_providers import (
     ToolEmojiIcon,
     ToolProviderListResponse,
     _dump_tool_provider_payload_list,
+    tool_management_admission,
 )
-from controllers.console.wraps import (
-    RBACPermission,
-    account_initialization_required,
-    is_admin_or_owner_required,
-    model_validate,
-    rbac_permission_required,
-    setup_required,
-    with_current_tenant_id,
-    with_current_user_id,
-)
+from controllers.console.wraps import model_validate
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import alphanumeric, dump_response, uuid_value
-from libs.login import login_required
 from machinery.context import RequestContext
 from runtime_contracts.tools.api import ToolApiEntity
 from runtime_contracts.tools.parameters import WorkflowToolParameterConfiguration
@@ -153,19 +144,15 @@ register_response_schema_models(console_ns, WorkflowToolDetailResponse)
 class ToolWorkflowProviderCreateApi(Resource):
     @console_ns.expect(console_ns.models[WorkflowToolCreatePayload.__name__])
     @console_ns.response(200, "Workflow tool created successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.TOOL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @tool_management_admission(RBACPermission.TOOL_MANAGE)
     @model_validate(WorkflowToolCreatePayload)
-    def post(self, req_data: WorkflowToolCreatePayload, tenant_id: str, user_id: str):
+    def post(self, req_data: WorkflowToolCreatePayload, context: RequestContext):
         # Pin the admitted publication or reject personal credentials without saving changes.
         try:
             application_services().workflow_tools.save(
-                tenant_id, NewWorkflowTool(req_data.workflow_app_id, user_id), req_data.settings()
+                context.active_workspace_id,
+                NewWorkflowTool(req_data.workflow_app_id, context.account_id),
+                req_data.settings(),
             )
         except WorkflowToolEndUserAuthError as exc:
             raise BadRequest(str(exc)) from exc
@@ -176,18 +163,13 @@ class ToolWorkflowProviderCreateApi(Resource):
 class ToolWorkflowProviderUpdateApi(Resource):
     @console_ns.expect(console_ns.models[WorkflowToolUpdatePayload.__name__])
     @console_ns.response(200, "Workflow tool updated successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.TOOL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @tool_management_admission(RBACPermission.TOOL_MANAGE)
     @model_validate(WorkflowToolUpdatePayload)
-    def post(self, req_data: WorkflowToolUpdatePayload, tenant_id: str):
+    def post(self, req_data: WorkflowToolUpdatePayload, context: RequestContext):
         # Pin the admitted publication or reject personal credentials without saving changes.
         try:
             application_services().workflow_tools.save(
-                tenant_id, ExistingWorkflowTool(req_data.workflow_tool_id), req_data.settings()
+                context.active_workspace_id, ExistingWorkflowTool(req_data.workflow_tool_id), req_data.settings()
             )
         except WorkflowToolEndUserAuthError as exc:
             raise BadRequest(str(exc)) from exc
@@ -198,16 +180,13 @@ class ToolWorkflowProviderUpdateApi(Resource):
 class ToolWorkflowProviderDeleteApi(Resource):
     @console_ns.expect(console_ns.models[WorkflowToolDeletePayload.__name__])
     @console_ns.response(200, "Workflow tool deleted successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.TOOL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @tool_management_admission(RBACPermission.TOOL_MANAGE)
     @model_validate(WorkflowToolDeletePayload)
-    def post(self, req_data: WorkflowToolDeletePayload, tenant_id: str):
+    def post(self, req_data: WorkflowToolDeletePayload, context: RequestContext):
         # Remove the workspace tool if present. Repeated deletes succeed.
-        application_services().workflow_tools.delete(tenant_id, req_data.workflow_tool_id, require_available=False)
+        application_services().workflow_tools.delete(
+            context.active_workspace_id, req_data.workflow_tool_id, require_available=False
+        )
         return {"result": "success"}
 
 
