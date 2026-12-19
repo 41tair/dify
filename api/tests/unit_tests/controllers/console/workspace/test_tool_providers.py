@@ -5,8 +5,9 @@ import importlib
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from inspect import unwrap
-from types import ModuleType, SimpleNamespace
-from unittest.mock import MagicMock, create_autospec, patch
+from types import ModuleType
+from typing import NamedTuple
+from unittest.mock import MagicMock, patch
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
@@ -66,6 +67,8 @@ from core.tools.entities.api_entities import ToolProviderApiEntity as CoreToolPr
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolParameter
 from enums import DeploymentEdition
+from extensions.application_services.tools import BuiltinTools, build_builtin_tools
+from extensions.ext_redis import redis_client
 from libs.helper import dump_response
 from models import Account as _tool_providers_Account
 from models import BuiltinToolProvider, Tenant, TenantAccountJoin
@@ -74,8 +77,8 @@ from models.account import TenantAccountRole
 from models.credential_permission import CredentialPermission
 from models.enums import PermissionEnum
 from repositories.credentials.query_repository import CredentialQueryRepository
-from services.credentials.query import CredentialQuery
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
+from services.tools.builtin_credentials import BuiltinToolCredentials
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
 
@@ -262,16 +265,29 @@ def make_account(*, id: str = "u", role: TenantAccountRole = TenantAccountRole.E
     return account
 
 
+class _CredentialRegistry(NamedTuple):
+    builtin_tools: BuiltinTools
+
+
+def _credential_registry(factory: sessionmaker[Session]) -> _CredentialRegistry:
+    return _CredentialRegistry(
+        builtin_tools=build_builtin_tools(
+            database_client=factory,
+            queries=CredentialQueryRepository(session_factory=factory),
+            redis=redis_client,
+        )
+    )
+
+
 class TestToolProviderApisCases:
+    @pytest.fixture(autouse=True)
     @staticmethod
-    @pytest.fixture
-    def credential_query() -> Iterator[MagicMock]:
-        query = create_autospec(CredentialQuery, instance=True, spec_set=True)
+    def _credential_service(sqlite_session_factory: sessionmaker[Session]) -> Iterator[None]:
         with patch(
             "controllers.console.workspace.tool_providers.application_services",
-            return_value=SimpleNamespace(credential_queries=query),
+            return_value=_credential_registry(sqlite_session_factory),
         ):
-            yield query
+            yield
 
     class TestUtils:
         def test_is_valid_url(self) -> None:
@@ -341,7 +357,7 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/", json={"credential_id": "cid"}),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.delete_builtin_tool_provider",
+                    "services.tools.builtin_credentials.BuiltinToolCredentials.delete_builtin_tool_provider",
                     return_value={"result": "success"},
                 ),
             ):
@@ -373,7 +389,7 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/", json=payload),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.add_builtin_tool_provider",
+                    "services.tools.builtin_credentials.BuiltinToolCredentials.add_builtin_tool_provider",
                     return_value={"result": "success", "id": "credential-1"},
                 ),
             ):
@@ -391,26 +407,26 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/", json=payload),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.update_builtin_tool_provider",
+                    "services.tools.builtin_credentials.BuiltinToolCredentials.update_builtin_tool_provider",
                     return_value={"result": "success"},
                 ),
             ):
                 req = BuiltinToolUpdatePayload(**payload)
                 assert method(api, req, "t", make_account(), "provider")["result"] == "success"
 
-        def test_get_credentials(self, app: Flask, credential_query: MagicMock) -> None:
+        def test_get_credentials(self, app: Flask) -> None:
             api = ToolBuiltinProviderGetCredentialsApi()
             method = unwrap(api.get)
 
             with (
                 app.test_request_context("/"),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.get_builtin_tool_provider_credentials",
+                    "services.tools.builtin_credentials.BuiltinToolCredentials.get_builtin_tool_provider_credentials",
                     return_value=[credential_payload()],
                 ) as get_credentials,
             ):
                 assert method(api, "t", make_account(id="user-1"), "provider")[0]["id"] == "credential-1"
-            assert get_credentials.call_args.kwargs["credential_query"] is credential_query
+            assert get_credentials.call_args.kwargs["user_id"] == "user-1"
 
         def test_icon(self, app: Flask) -> None:
             api = ToolBuiltinProviderIconApi()
@@ -446,26 +462,26 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/", json={"id": "c1"}),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.set_default_provider",
+                    "services.tools.builtin_credentials.BuiltinToolCredentials.set_default_provider",
                     return_value={"result": "success"},
                 ),
             ):
                 req = BuiltinProviderDefaultCredentialPayload(id="c1")
                 assert method(api, req, "t", "provider")["result"] == "success"
 
-        def test_get_credential_info(self, app: Flask, credential_query: MagicMock) -> None:
+        def test_get_credential_info(self, app: Flask) -> None:
             api = ToolBuiltinProviderGetCredentialInfoApi()
             method = unwrap(api.get)
 
             with (
                 app.test_request_context("/"),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.get_builtin_tool_provider_credential_info",
+                    "services.tools.builtin_credentials.BuiltinToolCredentials.get_builtin_tool_provider_credential_info",
                     return_value=credential_info_payload(),
                 ) as get_info,
             ):
                 assert method(api, "t", make_account(), "provider")["credentials"][0]["id"] == "credential-1"
-            assert get_info.call_args.kwargs["credential_query"] is credential_query
+            assert get_info.call_args.kwargs["user_id"] == "u"
 
         def test_get_oauth_client_schema(self, app: Flask) -> None:
             api = ToolBuiltinProviderGetOauthClientSchemaApi()
@@ -852,9 +868,7 @@ def _bind_database_session(session: Session):
             patch("extensions.ext_database.db.session", database_session),
             patch(
                 "controllers.console.workspace.tool_providers.application_services",
-                return_value=SimpleNamespace(
-                    credential_queries=CredentialQueryRepository(session_factory=session_factory)
-                ),
+                return_value=_credential_registry(session_factory),
             ),
         ):
             yield
@@ -1125,7 +1139,7 @@ def _mock_oauth_callback_deps(controller_module: ModuleType, monkeypatch: pytest
     )
     with (
         patch.object(
-            controller_module.BuiltinToolManageService,
+            BuiltinToolCredentials,
             "add_builtin_tool_provider",
             return_value={"result": "success", "id": "oauth-credential-1"},
         ) as add_provider,
@@ -1191,9 +1205,7 @@ class TestToolProvidersCases:
         monkeypatch.setattr(
             module,
             "application_services",
-            lambda: SimpleNamespace(
-                credential_queries=CredentialQueryRepository(session_factory=sqlite_session_factory)
-            ),
+            lambda: _credential_registry(sqlite_session_factory),
         )
         return module
 
@@ -1233,7 +1245,7 @@ class TestToolProvidersCases:
                 "/workspaces/current/tool-provider/builtin/openai/add", method="POST", json=payload
             ),
             patch.object(
-                controller_module.BuiltinToolManageService,
+                BuiltinToolCredentials,
                 "add_builtin_tool_provider",
                 return_value={"result": "success", "id": "credential-1"},
             ) as service_mock,

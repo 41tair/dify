@@ -37,26 +37,26 @@ from controllers.openapi._search import matches
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
 from core.db.session_factory import session_factory
-from core.entities.provider_entities import ProviderConfig
-from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool import ToolParameter
-from core.tools.builtin_tool.provider import BuiltinToolProviderController
-from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity, ToolProviderCredentialApiEntity
+from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.errors import ToolProviderNotFoundError
-from core.tools.plugin_tool.provider import PluginToolProviderController
-from core.tools.tool_manager import ToolManager
 from extensions.ext_application_services import application_services
 from services.tools.api_tools_manage_service import ApiToolManageService
-from services.tools.builtin_tools_manage_service import BuiltinToolManageService
+from services.tools.builtin_contracts import (
+    ApiKeyUnsupportedError,
+    CredentialField,
+    CredentialNotVisibleError,
+    CredentialSummary,
+    CredentialWriteError,
+)
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 
 _PROVIDER_EXAMPLE: Final = "langgenius/tavily/tavily"
-_ToolProviderController = BuiltinToolProviderController | PluginToolProviderController
 _PROVIDER_PATH: Final = "/workspaces/<string:workspace_id>/tool-providers/<path:provider>"
 
 
-def _form(schemas: Sequence[ProviderConfig], language: str | None) -> list[CredentialFormField]:
+def _form(schemas: Sequence[CredentialField], language: str | None) -> list[CredentialFormField]:
     return [
         CredentialFormField.of(
             name=field.name,
@@ -72,51 +72,21 @@ def _form(schemas: Sequence[ProviderConfig], language: str | None) -> list[Crede
 
 
 @contextmanager
-def _provider_not_found_errors() -> Generator[None]:
+def _credential_errors() -> Generator[None]:
+    """Translate built-in application failures to the documented OpenAPI errors."""
     try:
         yield
     except ToolProviderNotFoundError as error:
         raise ProviderNotFound(str(error)) from error
-
-
-@contextmanager
-def _credential_write_errors() -> Generator[None]:
-    """Maps what the builtin tool service raises for a credential write; it wraps every failure, a rejected key
-    included, in a ValueError."""
-    try:
-        yield
-    except ValueError as error:
+    except CredentialNotVisibleError as error:
+        raise CredentialNotFound() from error
+    except ApiKeyUnsupportedError as error:
+        raise CredentialOAuthOnly() from error
+    except CredentialWriteError as error:
         raise BadRequest(str(error)) from error
 
 
-def _controller(workspace_id: str, provider: str) -> _ToolProviderController:
-    with _provider_not_found_errors():
-        return ToolManager.get_builtin_provider(provider, workspace_id)
-
-
-def _api_key_supported(controller: _ToolProviderController) -> bool:
-    return CredentialType.API_KEY in controller.get_supported_credential_types()
-
-
-def _credentials(ctx: Context, provider: str) -> list[ToolProviderCredentialApiEntity]:
-    with _provider_not_found_errors():
-        return BuiltinToolManageService.get_builtin_tool_provider_credentials(
-            tenant_id=ctx.workspace.id,
-            provider_name=provider,
-            user=ctx.account,
-            credential_query=application_services().credential_queries,
-        )
-
-
-def _visible_credential(ctx: Context, provider: str, credential_id: str) -> ToolProviderCredentialApiEntity:
-    for credential in _credentials(ctx, provider):
-        if credential.id == credential_id:
-            return credential
-    raise CredentialNotFound()
-
-
-def _write_response(ctx: Context, provider: str, credential_id: str) -> CredentialWriteResponse:
-    credential = _visible_credential(ctx, provider, credential_id)
+def _write_response(credential: CredentialSummary) -> CredentialWriteResponse:
     return CredentialWriteResponse(id=credential.id, name=credential.name, active=credential.is_default)
 
 
@@ -125,8 +95,16 @@ def _mcp_providers(ctx: Context) -> list[ToolProviderApiEntity]:
         return MCPToolManageService(session=session).list_providers(tenant_id=ctx.workspace.id, include_sensitive=False)
 
 
+def _builtin_providers(ctx: Context) -> list[ToolProviderApiEntity]:
+    """Use the admitted account and workspace when listing built-in tools."""
+    identity = ctx.request_context
+    return application_services().builtin_tools.catalog.list_builtin_tools(
+        identity.account_id, identity.active_workspace_id
+    )
+
+
 _TOOL_SOURCES: Final[dict[ToolSource, Callable[[Context], list[ToolProviderApiEntity]]]] = {
-    ToolSource.BUILTIN: lambda ctx: BuiltinToolManageService.list_builtin_tools(ctx.account.id, ctx.workspace.id),
+    ToolSource.BUILTIN: _builtin_providers,
     ToolSource.WORKFLOW: lambda ctx: WorkflowToolManageService.list_tenant_workflow_tools(
         ctx.account.id, ctx.workspace.id
     ),
@@ -214,7 +192,7 @@ class ToolsApi(Resource):
             Hint(
                 summary="Set up this provider to use its tools",
                 op=op_of(ToolProviderApi.get),
-                input={"workspace_id": ctx.workspace.id, "provider": provider},
+                input={"workspace_id": ctx.request_context.active_workspace_id, "provider": provider},
             )
             for provider in unready
         ]
@@ -233,42 +211,43 @@ class ToolProviderApi(Resource):
         returns=(HTTPStatus.OK, ToolProviderDetailResponse, "Tool provider"),
     )
     def get(self, ctx: Context, workspace_id: str, provider: str):
-        controller = _controller(ctx.workspace.id, provider)
+        identity = ctx.request_context
+        with _credential_errors():
+            detail = application_services().builtin_tools.credentials.describe(identity, provider)
         language = ctx.account.interface_language
-        api_key = _api_key_supported(controller)
-        form = _form(controller.get_credentials_schema_by_type(CredentialType.API_KEY), language) if api_key else []
-        saved = _credentials(ctx, provider)
-        configured = (
-            not controller.need_credentials
-            or BuiltinToolManageService.get_builtin_provider(provider, ctx.workspace.id) is not None
-        )
-        default = next((c for c in saved if c.is_default), None)
+        form = _form(detail.capabilities.api_key_form, language)
+        configured = detail.configured
+        default = detail.default
         hints = (
             [
                 Hint(
                     summary="Ask the user for these values, then save them",
                     op=op_of(ToolProviderCredentialsApi.post),
-                    input={"workspace_id": ctx.workspace.id, "provider": provider, "credentials": None},
+                    input={
+                        "workspace_id": identity.active_workspace_id,
+                        "provider": provider,
+                        "credentials": None,
+                    },
                     form=[field.model_dump() for field in form],
                 )
             ]
-            if api_key and form and not configured
+            if form and not configured
             else []
         )
         hints.append(
             Hint(
                 summary="List its tools",
                 op=op_of(ToolsApi.get),
-                input={"workspace_id": ctx.workspace.id, "provider": provider},
+                input={"workspace_id": identity.active_workspace_id, "provider": provider},
             )
         )
         return ToolProviderDetailResponse(
             provider=provider,
-            label=localized(controller.entity.identity.label, language),
+            label=localized(detail.capabilities.label, language),
             configured=configured,
-            credential_types=[str(t) for t in controller.get_supported_credential_types()],
+            credential_types=[str(t) for t in detail.capabilities.credential_types],
             credential_form=form,
-            credentials=[CredentialRef(id=c.id, name=c.name) for c in saved],
+            credentials=[CredentialRef(id=c.id, name=c.name) for c in detail.credentials],
             default_credential=CredentialRef(id=default.id, name=default.name) if default else None,
             hints=hints,
         )
@@ -292,18 +271,11 @@ class ToolProviderCredentialsApi(Resource):
         returns=(HTTPStatus.CREATED, CredentialWriteResponse, "Credential saved"),
     )
     def post(self, ctx: Context, workspace_id: str, provider: str, *, body: ToolCredentialCreatePayload):
-        if not _api_key_supported(_controller(ctx.workspace.id, provider)):
-            raise CredentialOAuthOnly()
-        with _credential_write_errors():
-            saved = BuiltinToolManageService.add_builtin_tool_provider(
-                user_id=ctx.account.id,
-                tenant_id=ctx.workspace.id,
-                provider=provider,
-                credentials=body.credentials,
-                name=body.name,
-                api_type=CredentialType.API_KEY,
+        with _credential_errors():
+            saved = application_services().builtin_tools.credentials.create_api_key(
+                ctx.request_context, provider, body.credentials, body.name
             )
-        return _write_response(ctx, provider, saved["id"]), HTTPStatus.CREATED
+        return _write_response(saved), HTTPStatus.CREATED
 
 
 @openapi_ns.route(f"{_PROVIDER_PATH}/credentials/<string:credential_id>")
@@ -330,18 +302,11 @@ class ToolProviderCredentialApi(Resource):
     def patch(
         self, ctx: Context, workspace_id: str, provider: str, credential_id: str, *, body: ToolCredentialUpdatePayload
     ):
-        if _visible_credential(ctx, provider, credential_id).credential_type != CredentialType.API_KEY:
-            raise CredentialOAuthOnly()
-        with _credential_write_errors():
-            BuiltinToolManageService.update_builtin_tool_provider(
-                user_id=ctx.account.id,
-                tenant_id=ctx.workspace.id,
-                provider=provider,
-                credential_id=credential_id,
-                credentials=body.credentials,
-                name=body.name,
+        with _credential_errors():
+            saved = application_services().builtin_tools.credentials.replace_api_key(
+                ctx.request_context, provider, credential_id, body.credentials, body.name
             )
-        return _write_response(ctx, provider, credential_id)
+        return _write_response(saved)
 
     @endpoint(
         op="delete.tool_provider.credential",
@@ -364,6 +329,8 @@ class ToolProviderCredentialApi(Resource):
         Answers 404 when `credential_id` is not among the provider's saved
         credentials in this workspace.
         """
-        _visible_credential(ctx, provider, credential_id)
-        BuiltinToolManageService.delete_builtin_tool_provider(ctx.workspace.id, provider, credential_id)
+        with _credential_errors():
+            application_services().builtin_tools.credentials.delete_visible(
+                ctx.request_context, provider, credential_id
+            )
         return SimpleResultResponse(result="success")

@@ -14,7 +14,7 @@ from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.custom_tool.provider import ApiToolProviderController
-from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity, ToolProviderCredentialApiEntity
+from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
@@ -31,6 +31,7 @@ from core.tools.workflow_as_tool.tool import WorkflowTool
 from extensions.ext_database import db
 from models.tools import ApiToolProvider, BuiltinToolProvider, MCPToolProvider, WorkflowToolProvider
 from services.credentials.tool_cache import ToolProviderCredentialsCache
+from services.tools.builtin_contracts import BuiltinProviderRecord
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +114,7 @@ class ToolTransformService:
     def builtin_provider_to_user_provider(
         cls,
         provider_controller: BuiltinToolProviderController | PluginToolProviderController,
-        db_provider: BuiltinToolProvider | None,
+        db_provider: BuiltinToolProvider | BuiltinProviderRecord | None,
         decrypt_credentials: bool = True,
     ) -> ToolProviderApiEntity:
         """
@@ -434,19 +435,6 @@ class ToolTransformService:
                 parameters=tool.parameters,
                 labels=labels or [],
             )
-
-    @staticmethod
-    def convert_builtin_provider_to_credential_entity(
-        provider: BuiltinToolProvider, credentials: dict[str, Any]
-    ) -> ToolProviderCredentialApiEntity:
-        return ToolProviderCredentialApiEntity(
-            id=provider.id,
-            name=provider.name,
-            provider=provider.provider,
-            credential_type=provider.credential_type,
-            is_default=provider.is_default,
-            credentials=credentials,
-        )
 
     @staticmethod
     def convert_mcp_schema_to_parameter(schema: dict[str, Any]) -> list["ToolParameter"]:

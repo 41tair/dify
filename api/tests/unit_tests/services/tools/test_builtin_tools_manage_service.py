@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -17,11 +18,16 @@ from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl import base as client_module
 from core.plugin.impl.oauth import OAuthHandler
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin, ToolProviderIdentity
+from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderEntityWithPlugin, ToolProviderIdentity
 from core.tools.plugin_tool.provider import PluginToolProviderController
+from enums.credentials import PermissionEnum
+from extensions.application_services.tools import BuiltinTools, build_builtin_tools
+from extensions.ext_redis import redis_client
+from machinery.context import RequestContext
 from models.tools import BuiltinToolProvider, ToolOAuthSystemClient, ToolOAuthTenantClient
 from repositories.credentials.query_repository import CredentialQueryRepository
 from services.tools import builtin_tools_manage_service as service_module
+from services.tools.builtin_credentials import BuiltinToolCredentials
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
 
@@ -123,14 +129,14 @@ class TestListBuiltinToolProviderTools:
 
 
 class TestGetBuiltinToolProviderInfo:
-    def test_raises_when_not_found(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_raises_when_not_found(self, repository_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(BuiltinToolManageService, "get_builtin_provider", MagicMock(return_value=None))
         monkeypatch.setattr(service_module.ToolManager, "get_builtin_provider", MagicMock(return_value=MagicMock()))
 
         with pytest.raises(ValueError, match="you have not added provider"):
-            BuiltinToolManageService.get_builtin_tool_provider_info("t", "no")
+            _tools(repository_session).catalog.get_builtin_tool_provider_info("t", "no")
 
-    def test_clears_original_credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_clears_original_credentials(self, repository_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(BuiltinToolManageService, "get_builtin_provider", MagicMock(return_value=MagicMock()))
         monkeypatch.setattr(service_module.ToolManager, "get_builtin_provider", MagicMock(return_value=MagicMock()))
         entity = MagicMock()
@@ -140,7 +146,7 @@ class TestGetBuiltinToolProviderInfo:
             MagicMock(return_value=entity),
         )
 
-        result = BuiltinToolManageService.get_builtin_tool_provider_info("t", "google")
+        result = _tools(repository_session).catalog.get_builtin_tool_provider_info("t", "google")
 
         assert result.original_credentials == {}
 
@@ -157,20 +163,21 @@ class TestListBuiltinProviderCredentialsSchema:
 
 
 class TestGetBuiltinToolProviderIcon:
-    def test_returns_bytes_and_mime(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(
-            service_module.ToolManager,
-            "get_hardcoded_provider_icon",
-            MagicMock(return_value=("/icon.svg", "image/svg+xml")),
-        )
-        path = MagicMock()
-        path.return_value.read_bytes.return_value = b"<svg/>"
-        monkeypatch.setattr(service_module, "Path", path)
+    def test_reads_registered_asset_and_reports_missing_icon(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        class IconProvider:
+            provider_directory = str(tmp_path)
+            entity = ToolProviderEntity.model_construct(identity=ToolProviderIdentity.model_construct(icon="icon.svg"))
 
-        icon, mime = BuiltinToolManageService.get_builtin_tool_provider_icon("google")
-
-        assert icon == b"<svg/>"
-        assert mime == "image/svg+xml"
+        provider = IconProvider()
+        monkeypatch.setattr(service_module.ToolManager, "get_hardcoded_provider", lambda _name: provider)
+        with pytest.raises(service_module.ToolProviderNotFoundError, match="builtin provider google icon not found"):
+            BuiltinToolManageService.get_builtin_tool_provider_icon("google")
+        assets = tmp_path / "_assets"
+        assets.mkdir()
+        (assets / "icon.svg").write_bytes(b"<svg/>")
+        assert BuiltinToolManageService.get_builtin_tool_provider_icon("google") == (b"<svg/>", "image/svg+xml")
 
 
 class TestIsOauthSystemClientExists:
@@ -196,6 +203,15 @@ class TestIsOauthCustomClientEnabled:
         _persist_tenant_oauth_client(repository_session, tenant_id="tenant-2", enabled=True)
 
         assert BuiltinToolManageService.is_oauth_custom_client_enabled("tenant-1", "google") is False
+
+
+def _tools(session: Session) -> BuiltinTools:
+    factory = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
+    return build_builtin_tools(
+        database_client=factory,
+        queries=CredentialQueryRepository(session_factory=factory),
+        redis=redis_client,
+    )
 
 
 class _RecordingLock:
@@ -256,7 +272,7 @@ class TestAddBuiltinToolProvider:
         on_release: Callable[[], None] | None = None,
     ) -> None:
         lock = _RecordingLock(events, on_release)
-        monkeypatch.setattr(service_module.redis_client, "lock", lambda *_, **__: lock)
+        monkeypatch.setattr(redis_client, "lock", lambda *_, **__: lock)
 
     def _count_providers(self, repository_session: Session) -> int:
         with Session(repository_session.get_bind()) as session:
@@ -271,7 +287,7 @@ class TestAddBuiltinToolProvider:
     ) -> None:
         self._install_lock(monkeypatch, events)
 
-        result = BuiltinToolManageService.add_builtin_tool_provider(
+        result = _tools(repository_session).credentials.add_builtin_tool_provider(
             "u", CredentialType.API_KEY, "tenant-1", "google", {"key": "value"}, name="Google 1"
         )
 
@@ -280,6 +296,50 @@ class TestAddBuiltinToolProvider:
         provider = repository_session.get(BuiltinToolProvider, result["id"])
         assert provider is not None
         assert provider.credentials == {"key": "value"}
+
+    def test_openapi_reads_back_the_visible_default_and_provider_schema(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        repository_session: Session,
+        controller: PluginToolProviderController,
+        events: list[str],
+    ) -> None:
+        self._install_lock(monkeypatch, events)
+        monkeypatch.setattr(service_module.ToolProviderCredentialsCache, "get", lambda _: None)
+        monkeypatch.setattr(service_module.ToolProviderCredentialsCache, "set", lambda *_: None)
+        monkeypatch.setattr(
+            service_module.ToolProviderCredentialsCache, "delete", lambda _: events.append("invalidate")
+        )
+        service = _tools(repository_session).credentials
+        identity = RequestContext("request", None, "u", "tenant-1")
+        before = service.describe(identity, "google")
+        assert not before.configured
+        assert [field.name for field in before.capabilities.api_key_form] == ["key"]
+        saved = service.create_api_key(identity, "google", {"key": "value"}, None)
+        assert saved.name == "API KEY 1"
+        assert saved.is_default
+        rotated = service.replace_api_key(identity, "google", saved.id, {"key": "[__HIDDEN__]"}, "renamed")
+        assert rotated.name == "renamed"
+        assert rotated.id == saved.id
+        detail = service.describe(identity, "google")
+        assert detail.configured
+        assert detail.default == rotated
+        assert detail.credentials == [rotated]
+        assert events == ["validate", "acquire", "release", "validate", "invalidate"]
+
+    def test_workspace_can_be_configured_without_a_visible_default(
+        self,
+        repository_session: Session,
+        controller: PluginToolProviderController,
+    ) -> None:
+        stored = _persist_provider(repository_session, user_id="someone-else")
+        stored.visibility = PermissionEnum.ONLY_ME
+        repository_session.commit()
+        identity = RequestContext("request", None, "u", "tenant-1")
+        detail = _tools(repository_session).credentials.describe(identity, "google")
+        assert detail.configured
+        assert detail.default is None
+        assert detail.credentials == []
 
     def test_commits_credential_before_releasing_lock(
         self,
@@ -293,7 +353,7 @@ class TestAddBuiltinToolProvider:
             monkeypatch, events, on_release=lambda: counts_at_release.append(self._count_providers(repository_session))
         )
 
-        BuiltinToolManageService.add_builtin_tool_provider(
+        _tools(repository_session).credentials.add_builtin_tool_provider(
             "u", CredentialType.API_KEY, "tenant-1", "google", {"key": "value"}, name="Google 1"
         )
 
@@ -314,7 +374,7 @@ class TestAddBuiltinToolProvider:
         monkeypatch.setattr(controller, "_validate_credentials", reject_credentials)
 
         with pytest.raises(ValueError, match="invalid api key"):
-            BuiltinToolManageService.add_builtin_tool_provider(
+            _tools(repository_session).credentials.add_builtin_tool_provider(
                 "u", CredentialType.API_KEY, "tenant-1", "google", {"key": "bad"}
             )
 
@@ -329,11 +389,11 @@ class TestAddBuiltinToolProvider:
         events: list[str],
     ) -> None:
         _persist_provider(repository_session, credential_id="cred-1")
-        monkeypatch.setattr(BuiltinToolManageService, "__MAX_BUILTIN_TOOL_PROVIDER_COUNT__", 1)
+        monkeypatch.setattr(BuiltinToolCredentials, "MAX_CREDENTIALS", 1)
         self._install_lock(monkeypatch, events)
 
         with pytest.raises(ValueError, match="maximum number of providers"):
-            BuiltinToolManageService.add_builtin_tool_provider(
+            _tools(repository_session).credentials.add_builtin_tool_provider(
                 "u", CredentialType.API_KEY, "tenant-1", "google", {"key": "value"}
             )
 
@@ -351,7 +411,7 @@ class TestAddBuiltinToolProvider:
         self._install_lock(monkeypatch, events)
 
         with pytest.raises(ValueError, match="already used"):
-            BuiltinToolManageService.add_builtin_tool_provider(
+            _tools(repository_session).credentials.add_builtin_tool_provider(
                 "u", CredentialType.API_KEY, "tenant-1", "google", {"key": "value"}, name="Google 1"
             )
 
@@ -362,7 +422,7 @@ class TestAddBuiltinToolProvider:
 class TestDeleteBuiltinToolProvider:
     def test_raises_when_not_found(self, repository_session: Session) -> None:
         with pytest.raises(ValueError, match="you have not added provider"):
-            BuiltinToolManageService.delete_builtin_tool_provider("tenant-1", "google", "missing")
+            _tools(repository_session).credentials.delete_builtin_tool_provider("tenant-1", "google", "missing")
 
     def test_deletes_provider_and_clears_cache(
         self,
@@ -379,7 +439,7 @@ class TestDeleteBuiltinToolProvider:
             MagicMock(return_value=(MagicMock(), cache)),
         )
 
-        result = BuiltinToolManageService.delete_builtin_tool_provider("tenant-1", "google", "cred-1")
+        result = _tools(repository_session).credentials.delete_builtin_tool_provider("tenant-1", "google", "cred-1")
 
         assert result == {"result": "success"}
         cache.delete.assert_called_once()
@@ -391,7 +451,7 @@ class TestDeleteBuiltinToolProvider:
 class TestSetDefaultProvider:
     def test_raises_when_not_found(self, repository_session: Session) -> None:
         with pytest.raises(ValueError, match="provider not found"):
-            BuiltinToolManageService.set_default_provider("tenant-1", "google", "missing")
+            _tools(repository_session).credentials.set_default_provider("tenant-1", "google", "missing")
 
     def test_sets_target_and_clears_only_same_tenant_defaults(self, repository_session: Session) -> None:
         _persist_provider(
@@ -409,7 +469,7 @@ class TestSetDefaultProvider:
             is_default=True,
         )
 
-        result = BuiltinToolManageService.set_default_provider("tenant-1", "google", "target")
+        result = _tools(repository_session).credentials.set_default_provider("tenant-1", "google", "target")
 
         assert result == {"result": "success"}
         repository_session.expire_all()
@@ -427,7 +487,7 @@ class TestSetDefaultProvider:
 class TestUpdateBuiltinToolProvider:
     def test_raises_when_provider_not_exists(self, repository_session: Session) -> None:
         with pytest.raises(ValueError, match="you have not added provider"):
-            BuiltinToolManageService.update_builtin_tool_provider("u", "tenant-1", "google", "missing")
+            _tools(repository_session).credentials.update_builtin_tool_provider("u", "tenant-1", "google", "missing")
 
     def test_updates_persisted_credentials_and_clears_cache(
         self,
@@ -456,7 +516,7 @@ class TestUpdateBuiltinToolProvider:
         event.listen(engine, "commit", committed)
         cache.delete.side_effect = lambda: events.append("invalidate")
         try:
-            result = BuiltinToolManageService.update_builtin_tool_provider(
+            result = _tools(repository_session).credentials.update_builtin_tool_provider(
                 "u", "tenant-1", "google", "cred-1", credentials={"key": "value"}
             )
         finally:
@@ -653,7 +713,7 @@ class TestGetBuiltinToolProviderCredentialInfo:
         controller.get_supported_credential_types.return_value = ["api-key"]
         monkeypatch.setattr(service_module.ToolManager, "get_builtin_provider", MagicMock(return_value=controller))
         monkeypatch.setattr(
-            BuiltinToolManageService,
+            BuiltinToolCredentials,
             "get_builtin_tool_provider_credentials",
             MagicMock(return_value=[]),
         )
@@ -663,12 +723,10 @@ class TestGetBuiltinToolProviderCredentialInfo:
             MagicMock(return_value=False),
         )
 
-        result = BuiltinToolManageService.get_builtin_tool_provider_credential_info(
+        result = _tools(repository_session).credentials.get_builtin_tool_provider_credential_info(
             "tenant-1",
             "google",
-            credential_query=CredentialQueryRepository(
-                session_factory=sessionmaker(bind=repository_session.get_bind(), expire_on_commit=False)
-            ),
+            user_id="user-1",
         )
 
         assert result.credentials == []
@@ -680,12 +738,10 @@ class TestGetBuiltinToolProviderCredentials:
     def test_returns_empty_when_no_providers(self, repository_session: Session) -> None:
         _persist_provider(repository_session, credential_id="other", tenant_id="other-tenant")
 
-        result = BuiltinToolManageService.get_builtin_tool_provider_credentials(
+        result = _tools(repository_session).credentials.get_builtin_tool_provider_credentials(
             "tenant-1",
             "google",
-            credential_query=CredentialQueryRepository(
-                session_factory=sessionmaker(bind=repository_session.get_bind(), expire_on_commit=False)
-            ),
+            user_id="user-1",
         )
 
         assert result == []
@@ -708,12 +764,10 @@ class TestGetBuiltinToolProviderCredentials:
             MagicMock(return_value=(encrypter, MagicMock())),
         )
 
-        result = BuiltinToolManageService.get_builtin_tool_provider_credentials(
+        result = _tools(repository_session).credentials.get_builtin_tool_provider_credentials(
             "tenant-1",
             "google",
-            credential_query=CredentialQueryRepository(
-                session_factory=sessionmaker(bind=repository_session.get_bind(), expire_on_commit=False)
-            ),
+            user_id="user-1",
         )
 
         assert len(result) == 1
@@ -728,13 +782,13 @@ class TestGetBuiltinToolProviderCredentials:
 
 class TestGetBuiltinProvider:
     def test_returns_none_when_not_found(self, repository_session: Session) -> None:
-        assert BuiltinToolManageService.get_builtin_provider("google", "tenant-1") is None
+        assert _tools(repository_session).catalog.get_builtin_provider("google", "tenant-1") is None
 
     def test_returns_langgenius_provider_for_matching_tenant(self, repository_session: Session) -> None:
         _persist_provider(repository_session, tenant_id="tenant-1", provider="google")
         _persist_provider(repository_session, credential_id="other", tenant_id="tenant-2", provider="google")
 
-        result = BuiltinToolManageService.get_builtin_provider("google", "tenant-1")
+        result = _tools(repository_session).catalog.get_builtin_provider("google", "tenant-1")
 
         assert result is not None
         assert result.id == "cred-1"
@@ -744,21 +798,16 @@ class TestGetBuiltinProvider:
         full_provider = "third-party/custom/custom-tool"
         _persist_provider(repository_session, provider=full_provider)
 
-        result = BuiltinToolManageService.get_builtin_provider(full_provider, "tenant-1")
+        result = _tools(repository_session).catalog.get_builtin_provider(full_provider, "tenant-1")
 
         assert result is not None
         assert result.id == "cred-1"
         assert result.provider == full_provider
 
-    def test_falls_back_on_provider_id_parse_exception(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        repository_session: Session,
-    ) -> None:
-        _persist_provider(repository_session, provider="old-provider")
-        monkeypatch.setattr(service_module, "ToolProviderID", MagicMock(side_effect=Exception("parse error")))
+    def test_falls_back_on_provider_id_parse_exception(self, repository_session: Session) -> None:
+        _persist_provider(repository_session, provider="old.provider")
 
-        result = BuiltinToolManageService.get_builtin_provider("old-provider", "tenant-1")
+        result = _tools(repository_session).catalog.get_builtin_provider("old.provider", "tenant-1")
 
         assert result is not None
         assert result.id == "cred-1"

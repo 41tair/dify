@@ -15,18 +15,17 @@ from controllers.openapi._models import PageQuery, ToolListQuery, ToolListRespon
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
-from controllers.openapi.tool_providers import ToolProviderCredentialApi, _credential_write_errors, tool_rows
+from controllers.openapi.tool_providers import ToolProviderCredentialApi, _credential_errors, tool_rows
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool import ToolParameter
 from core.tools.entities.api_entities import (
     ToolApiEntity,
     ToolProviderApiEntity,
-    ToolProviderCredentialApiEntity,
 )
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from extensions.ext_application_services import ApplicationServices
-from services.tools.builtin_tools_manage_service import BuiltinToolManageService
+from services.tools.builtin_contracts import CredentialWriteError, ToolProviderCredentialApiEntity
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
 
@@ -40,8 +39,8 @@ from tests.helpers.unit.model_factories import make_account, make_tenant
 )
 def test_other_failures_are_bad_request_with_the_service_message(message: str) -> None:
     with pytest.raises(BadRequest, match=message):
-        with _credential_write_errors():
-            raise ValueError(message)
+        with _credential_errors():
+            raise CredentialWriteError(message)
 
 
 Form = ToolParameter.ToolParameterForm
@@ -221,22 +220,27 @@ def test_delete_removes_a_visible_credential(
 ) -> None:
     deleted: list[tuple[str, str, str]] = []
 
+    ctx = _context(sqlite_session)
+
     def credentials(**_kwargs: object) -> list[ToolProviderCredentialApiEntity]:
+        assert _kwargs == {"tenant_id": "ws", "provider_name": _PROVIDER, "user_id": ctx.request_context.account_id}
         return [_credential("cred-1")]
 
     def delete(tenant_id: str, provider: str, credential_id: str) -> dict[str, str]:
         deleted.append((tenant_id, provider, credential_id))
         return {"result": "success"}
 
-    monkeypatch.setattr(BuiltinToolManageService, "get_builtin_tool_provider_credentials", credentials)
-    monkeypatch.setattr(BuiltinToolManageService, "delete_builtin_tool_provider", delete)
+    monkeypatch.setattr(
+        account_application_services.builtin_tools.credentials, "get_builtin_tool_provider_credentials", credentials
+    )
+    monkeypatch.setattr(account_application_services.builtin_tools.credentials, "delete_builtin_tool_provider", delete)
     monkeypatch.setattr(tool_providers, "application_services", lambda: account_application_services)
 
     api = ToolProviderCredentialApi()
     with app.test_request_context(
         f"/openapi/v1/workspaces/ws/tool-providers/{_PROVIDER}/credentials/cred-1", method="DELETE"
     ):
-        result = _handler(api.delete)(api, _context(sqlite_session), "ws", _PROVIDER, "cred-1")
+        result = _handler(api.delete)(api, ctx, "ws", _PROVIDER, "cred-1")
 
     assert result == SimpleResultResponse(result="success")
     assert deleted == [("ws", _PROVIDER, "cred-1")]
@@ -255,11 +259,11 @@ def test_delete_answers_404_for_a_credential_the_list_does_not_show(
         return {"result": "success"}
 
     monkeypatch.setattr(
-        BuiltinToolManageService,
+        account_application_services.builtin_tools.credentials,
         "get_builtin_tool_provider_credentials",
         lambda **_kwargs: [],
     )
-    monkeypatch.setattr(BuiltinToolManageService, "delete_builtin_tool_provider", delete)
+    monkeypatch.setattr(account_application_services.builtin_tools.credentials, "delete_builtin_tool_provider", delete)
     monkeypatch.setattr(tool_providers, "application_services", lambda: account_application_services)
 
     api = ToolProviderCredentialApi()

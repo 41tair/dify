@@ -413,7 +413,7 @@ def forbid_secret_and_business_calls(monkeypatch: pytest.MonkeyPatch) -> list[st
     from core.plugin.impl.plugin import PluginInstaller
     from core.plugin.impl.tool import PluginToolManager
     from core.tools.tool_manager import ToolManager
-    from services.tools.builtin_tools_manage_service import BuiltinToolManageService
+    from services.tools.builtin_credentials import BuiltinToolCredentials
 
     calls: list[str] = []
 
@@ -432,7 +432,7 @@ def forbid_secret_and_business_calls(monkeypatch: pytest.MonkeyPatch) -> list[st
         (PluginToolManager, "validate_provider_credentials"),
         (PluginToolManager, "get_runtime_parameters"),
         (PluginInstaller, "install_from_identifiers"),
-        (BuiltinToolManageService, "get_builtin_tool_provider_credentials"),
+        (BuiltinToolCredentials, "get_builtin_tool_provider_credentials"),
         (ToolManager, "get_tool_runtime"),
     ]
     for owner, attribute in targets:

@@ -93,6 +93,7 @@ from extensions.application_services.system import (
     build_feature_queries,
     build_version_service,
 )
+from extensions.application_services.tools import BuiltinTools, build_builtin_tools
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from extensions.application_services.trial_app import TrialAppServices, build_trial_app_services
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
@@ -468,6 +469,7 @@ class ApplicationServices:
     code_based_extensions: CodeBasedExtensionService
     api_based_extensions: APIBasedExtensionApplicationService
     credential_queries: CredentialQuery
+    builtin_tools: BuiltinTools
     runtime_credentials: RuntimeCredentialService
     workflow_test_credentials: WorkflowTestCredentialService
     accounts: AccountServices
@@ -1039,6 +1041,7 @@ def build_application_services(
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
+        builtin_tools=build_builtin_tools(database_client=database_client, queries=credential_queries, redis=redis),
         agent_file_requests=inner_api.agent_files,
         agent_llm=build_agent_llm_inner_service(apps=app_definition_repository),
         agent_tools=build_agent_tool_inner_service(
