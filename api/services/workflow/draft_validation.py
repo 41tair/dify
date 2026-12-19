@@ -3,17 +3,19 @@
 from collections.abc import Mapping
 from typing import Any
 
+from adapters.app.features.file_upload import FileUploadConfigManager
+from adapters.app_moderation import SensitiveWordAvoidanceConfigManager
 from constants.trigger import is_trigger_node_type
-from core.app.app_config.common.sensitive_word_avoidance.manager import SensitiveWordAvoidanceConfigManager
-from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
-from core.app.app_config.features.opening_statement.manager import OpeningStatementConfigManager
-from core.app.app_config.features.retrieval_resource.manager import RetrievalResourceConfigManager
-from core.app.app_config.features.speech_to_text.manager import SpeechToTextConfigManager
-from core.app.app_config.features.suggested_questions_after_answer.manager import (
+from core.workflow.human_input_adapter import adapt_human_input_node_data_for_graph
+from domain.app.features import (
+    OpeningStatementConfigManager,
+    RetrievalResourceConfigManager,
+    SpeechToTextConfigManager,
+    TextToSpeechConfigManager,
+)
+from domain.conversation.suggested_questions import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )
-from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
-from core.workflow.human_input_adapter import adapt_human_input_node_data_for_graph
 from enums.app import AppMode
 from graphon.enums import NodeType
 from graphon.nodes import BuiltinNodeTypes

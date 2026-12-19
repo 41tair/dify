@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from controllers.console.app import message as message_module
 from controllers.console.app.error import message_model_error
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums.creator import CreatorUserRole
 from fields.conversation_fields import MessageResponseSource
 from graphon.model_runtime.errors.invoke import InvokeError

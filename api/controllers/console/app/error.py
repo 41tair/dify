@@ -1,6 +1,6 @@
 from http import HTTPStatus
 
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums.app import AppMode
 from fields.base import ResponseModel
 from graphon.model_runtime.errors.invoke import InvokeError
