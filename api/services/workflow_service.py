@@ -31,6 +31,7 @@ from core.workflow.system_variables import (
 )
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
 from core.workflow.workflow_entry import WorkflowEntry
+from domain.human_input.pause_reason import EXTERNAL_AGENT_WAIT_TYPE
 from domain.workflow.agent_execution import (
     WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY,
     recover_agent_input_text_truncations,
@@ -105,7 +106,6 @@ from services.errors.app import (
     WorkflowNotFoundError,
 )
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
-from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.external_agents.workflow_runtime import is_external_node
 from services.feature_service import FeatureService
 from services.file_adapters import build_file_service

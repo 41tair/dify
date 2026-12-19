@@ -7,11 +7,11 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
+from domain.human_input.pause_reason import EXTERNAL_AGENT_WAIT_TYPE
 from graphon.engine.filter import ResponseStreamFilter
 from models.model import AppMode
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from runtime_contracts.workflow_execution import WorkflowExecutionTiming
-from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 
 
 # Wrapper types for `WorkflowAppGenerateEntity` and

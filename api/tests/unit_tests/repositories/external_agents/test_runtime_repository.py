@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 from typing_extensions import TypedDict
 
+from domain.human_input.pause_reason import EXTERNAL_AGENT_WAIT_TYPE
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.graph import Graph
 from graphon.runtime import RuntimeState
@@ -45,7 +46,7 @@ from models.workflow import (
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from repositories.external_agents.runtime_repository import ExternalRuntimeRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE, ExternalOrigin
+from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.invocation_agg import ExternalInvocationAgg
 from services.external_agents.invocation_service import ExternalInvocationService
 from services.external_agents.io_contracts import FileScope, JsonObject, OutputField, OutputFieldKind

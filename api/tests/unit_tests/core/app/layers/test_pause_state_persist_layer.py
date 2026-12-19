@@ -14,11 +14,11 @@ from core.app.layers.pause_state_persist_layer import (
     _AdvancedChatAppGenerateEntityWrapper,
     _WorkflowGenerateEntityWrapper,
 )
+from domain.human_input.pause_reason import EXTERNAL_AGENT_WAIT_TYPE
 from graphon.entities.pause_reason import ExternalWait
 from graphon.runtime import RuntimeState, VariablePool
 from models.model import AppMode
 from runtime_contracts.generation import InvokeFrom, UserFrom
-from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 
 
 def _build_workflow_generate_entity_for_roundtrip() -> WorkflowResumptionContext:

@@ -1,12 +1,13 @@
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 from pydantic import BaseModel, Field
 
 from domain.human_input.enums import DifyHITLEventType
 from domain.human_input.node import FormInputConfig, UserActionConfig
 from graphon.entities.pause_reason import ExternalWait, SchedulingPause
-from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
+
+EXTERNAL_AGENT_WAIT_TYPE: Final = "dify.external_agent"
 
 
 class HumanInputRequired(BaseModel):

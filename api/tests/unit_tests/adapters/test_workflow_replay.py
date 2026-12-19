@@ -35,7 +35,7 @@ from core.app.layers.pause_state_persist_layer import (
 )
 from domain.human_input.enums import HumanInputFormStatus, ValueSourceType
 from domain.human_input.node import FormDefinition, FormInputConfig, SelectInputConfig, StringListSource
-from domain.human_input.pause_reason import HumanInputRequired
+from domain.human_input.pause_reason import EXTERNAL_AGENT_WAIT_TYPE, HumanInputRequired
 from domain.human_input.recipients import FormDisposition, HumanInputSurface, RecipientType
 from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import ExternalWait
@@ -62,7 +62,6 @@ from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchem
 from repositories.workflow import event_replay
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from runtime_contracts.generation_events import StreamEvent
-from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.workflow.run_queries import WorkflowNodeExecutionSnapshot
 
 
