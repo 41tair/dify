@@ -43,7 +43,7 @@ class ModelConfigResource(Resource):
     @account_initialization_required
     @console_app_admission(modes=MODEL_CONFIG_MODES)
     def post(self, context: RequestContext, app: AppRequestContext) -> dict[str, str]:
-        """Pass only explicitly supplied fields to validation after App admission and report successful publication."""
+        """Modify the app model config and dataset joins in one request transaction."""
         payload = AppModelConfigPayload.model_validate(console_ns.payload or {})
         try:
             application_services().apps.model_config.update(context, app, payload.model_dump(exclude_unset=True))

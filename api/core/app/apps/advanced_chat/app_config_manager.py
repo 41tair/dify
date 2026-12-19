@@ -1,15 +1,7 @@
-from adapters.app.features.file_upload import FileUploadConfigManager
 from adapters.app_moderation import SensitiveWordAvoidanceConfigManager
 from core.app.app_config.base_app_config_manager import BaseAppConfigManager
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.app_config.workflow_ui_based_app.variables.manager import WorkflowVariablesConfigManager
-from domain.app.features import (
-    OpeningStatementConfigManager,
-    RetrievalResourceConfigManager,
-    SpeechToTextConfigManager,
-    TextToSpeechConfigManager,
-)
-from domain.conversation.suggested_questions import SuggestedQuestionsAfterAnswerConfigManager
 from models.model import App, AppMode
 from models.workflow import Workflow
 
