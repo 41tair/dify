@@ -289,3 +289,23 @@ def test_initialize_releases_lock_and_propagates_provision_failure(
     assert raised.value is error
     assert lock.exited
     assert not lock.inside
+
+
+def test_compensated_setup_marker_does_not_authorize_waiting_browser(
+    state: Installation, accounts: Accounts, setup_input: SetupInput
+) -> None:
+    """A previous attempt may roll back its committed marker before the waiting request acquires the lock."""
+    state.setup_at = datetime(2026, 8, 6, 10, 30)
+
+    class CompensatingLock:
+        @contextmanager
+        def acquire(self) -> Generator[None]:
+            state.setup_at = None
+            yield
+
+    service = _service(state=state, accounts=accounts, lock=CompensatingLock(), setup_required=True)
+    with pytest.raises(InitializationValidationRequiredError):
+        service.initialize(setup_input, session_validated=False)
+
+    assert state.reads == 1
+    assert accounts.provisioned is None
