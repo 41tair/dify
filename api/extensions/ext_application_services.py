@@ -982,7 +982,7 @@ def build_application_services(
         workflow_composer_store=workflow_composer_store,
         workflow_composer=workflow_composer,
         runtime_credentials=build_runtime_credentials(credential_queries),
-        model_catalog=build_model_catalog(database_client, credential_queries),
+        model_catalog=build_model_catalog(database_client, credential_queries, redis),
         workflow_test_credentials=build_workflow_test_credentials(
             definitions=app_definition_repository, queries=credential_queries
         ),

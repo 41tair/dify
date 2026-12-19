@@ -25,7 +25,8 @@ from core.entities.provider_entities import (
 from core.hosting_configuration import FreeHostingQuota, HostingConfiguration, HostingProvider, TrialHostingQuota
 from core.plugin.entities.plugin import PluginInstallationSource
 from enums import CloudPlan, DeploymentEdition
-from extensions.application_services.model_catalog import build_model_catalog
+from extensions.application_services.model_catalog import build_catalog_providers, build_model_catalog
+from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import (
     FetchFrom,
@@ -56,7 +57,7 @@ from tests.helpers.billing_builders import subscription_info
 
 def _catalog() -> ModelCatalogService:
     factory = session_factory.get_session_maker()
-    return build_model_catalog(factory, CredentialQueryRepository(session_factory=factory))
+    return build_model_catalog(factory, CredentialQueryRepository(session_factory=factory), redis_client)
 
 
 def _create_catalog_with_fake_manager(monkeypatch: pytest.MonkeyPatch):
@@ -799,7 +800,7 @@ class TestModelCatalog:
         expected_count: int,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        service = PluginCatalog()
+        service = build_catalog_providers(redis_client)
         provider_configuration = MagicMock()
         provider_configuration.get_current_credentials.return_value = credentials
         provider_configuration.get_model_schema.return_value = schema
@@ -929,7 +930,7 @@ class TestModelCatalog:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        service = PluginCatalog()
+        service = build_catalog_providers(redis_client)
         factory_instance = MagicMock()
         factory_instance.get_provider_icon.return_value = (
             b"icon-bytes",
@@ -1020,7 +1021,7 @@ class TestModelProviderServiceSanitizationCases:
             def get_configurations(self, _tenant_id: str) -> _FakeConfigurations:
                 return _FakeConfigurations(fake_provider_configuration)
 
-        svc = PluginCatalog()
+        svc = build_catalog_providers(redis_client)
         monkeypatch.setattr(svc, "_get_provider_manager", lambda _tenant_id: _FakeProviderManager())
         return svc
 

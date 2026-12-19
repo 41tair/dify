@@ -44,10 +44,12 @@ class HostedCatalog:
 
 
 class PluginCatalog:
-    @staticmethod
-    def bindings(tenant_id: str) -> Iterator[tuple[str, PluginModelProviderBinding]]:
+    def __init__(self, client: BindingClient) -> None:
+        self._bindings = client
+
+    def bindings(self, tenant_id: str) -> Iterator[tuple[str, PluginModelProviderBinding]]:
         """Reconcile the remote plugin cache before reading declarations."""
-        for binding in BindingClient().list_model_provider_bindings(tenant_id):
+        for binding in self._bindings.list_model_provider_bindings(tenant_id):
             key = binding.provider if binding.provider.count("/") == 2 else f"{binding.plugin_id}/{binding.provider}"
             yield str(ModelProviderID(key)), binding
 
