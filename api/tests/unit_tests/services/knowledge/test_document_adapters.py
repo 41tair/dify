@@ -9,12 +9,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.rag.index_processor.constant.index_type import IndexStructureType
-from core.workflow.file_reference import build_file_reference
 from enums.creator import CreatorUserRole
 from machinery.context import RequestContext
 from models.dataset import Dataset, DatasetProcessRule, Document
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, ProcessRuleMode
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from runtime_contracts.file_reference import build_file_reference
 from services.entities.upload_file import FileUploadActor
 from services.errors.file import FileTooLargeError
 from services.file_adapters import build_file_service

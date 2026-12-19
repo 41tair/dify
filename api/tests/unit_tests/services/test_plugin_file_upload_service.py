@@ -1,26 +1,24 @@
 import io
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.tools.tool_file_manager import ToolFileManager
-from core.workflow.file_reference import build_file_reference
+from adapters.files.signature import get_signed_file_uri_for_plugin, verify_plugin_file_signature
+from adapters.files.tool_file_manager import ToolFileManager
 from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.tools import ToolFile
 from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
-from services.errors.file import FileTooLargeError
+from runtime_contracts.file_reference import build_file_reference
+from services.entities.file_delivery import PluginFileUploadResult, PluginUploadUserFrom
+from services.errors.file import FileTooLargeError, PluginFileUploadAccessDeniedError
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
-from services.plugin_file_upload_service import (
-    PluginFileUploadAccessDeniedError,
-    PluginFileUploadResult,
-    PluginFileUploadService,
-    PluginUploadUserFrom,
-)
+from services.plugin_file_upload_service import PluginFileUploadService
 from tests.helpers.unit.model_factories import make_account, make_end_user, make_tenant
 
 
@@ -42,7 +40,7 @@ def owners(sqlite_session_factory: sessionmaker[Session]) -> SQLAlchemyPluginFil
 def storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Storage:
     storage = Storage()
     storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
-    monkeypatch.setattr("core.tools.tool_file_manager.storage", storage)
+    monkeypatch.setattr("adapters.files.tool_file_manager.storage", storage)
     return storage
 
 
@@ -57,7 +55,7 @@ def files(mocker: MockerFixture) -> ToolFilePluginUploadGateway:
 def service(
     owners: SQLAlchemyPluginFileUploadOwnerRepository, files: ToolFilePluginUploadGateway
 ) -> PluginFileUploadService:
-    return PluginFileUploadService(owners=owners, files=files)
+    return PluginFileUploadService(owners=owners, files=files, verify=verify_plugin_file_signature)
 
 
 def _upload(
@@ -67,7 +65,18 @@ def _upload(
     user_id: str = "user-id",
     user_from: PluginUploadUserFrom = None,
     max_size: int | None = None,
+    invalid_signature: bool = False,
 ) -> PluginFileUploadResult:
+    uri = get_signed_file_uri_for_plugin(
+        filename="report.pdf",
+        mimetype="application/pdf",
+        tenant_id="tenant-id",
+        user_id=user_id,
+        user_from=user_from,
+        conversation_id="conversation-id",
+        max_size=max_size,
+    )
+    query = parse_qs(urlsplit(uri).query)
     return service.upload(
         stream=stream or io.BytesIO(b"data"),
         filename="report.pdf",
@@ -76,9 +85,9 @@ def _upload(
         user_id=user_id,
         user_from=user_from,
         conversation_id="conversation-id",
-        timestamp="123",
-        nonce="nonce",
-        sign="signature",
+        timestamp=query["timestamp"][0],
+        nonce=query["nonce"][0],
+        sign="bad" if invalid_signature else query["sign"][0],
         max_size=max_size,
     )
 
@@ -97,8 +106,7 @@ def test_valid_ticket_authorizes_owner_then_stores_file(
     owner_exists = mocker.spy(owners, "owner_exists")
     stream = io.BytesIO(b"data")
 
-    with patch("services.plugin_file_upload_service.verify_plugin_file_signature", return_value=True) as verify:
-        result = _upload(service, stream=stream, user_from=user_from)
+    result = _upload(service, stream=stream, user_from=user_from)
 
     persisted = sqlite_session.get(ToolFile, result.id)
     assert persisted is not None
@@ -118,18 +126,6 @@ def test_valid_ticket_authorizes_owner_then_stores_file(
         file_key=persisted.file_key,
     )
     assert storage.load_once(persisted.file_key) == b"data"
-    verify.assert_called_once_with(
-        filename="report.pdf",
-        mimetype="application/pdf",
-        tenant_id="tenant-id",
-        user_id="user-id",
-        conversation_id="conversation-id",
-        user_from=user_from,
-        timestamp="123",
-        nonce="nonce",
-        sign="signature",
-        max_size=None,
-    )
     owner_exists.assert_called_once_with(
         tenant_id="tenant-id",
         user_id="user-id",
@@ -155,9 +151,8 @@ def test_invalid_signature_has_no_database_or_stream_side_effect(
     owner_exists = mocker.spy(owners, "owner_exists")
     stream = Mock()
 
-    with patch("services.plugin_file_upload_service.verify_plugin_file_signature", return_value=False):
-        with pytest.raises(PluginFileUploadAccessDeniedError):
-            _upload(service, stream=stream)
+    with pytest.raises(PluginFileUploadAccessDeniedError):
+        _upload(service, stream=stream, invalid_signature=True)
 
     owner_exists.assert_not_called()
     stream.read.assert_not_called()
@@ -172,9 +167,8 @@ def test_unknown_owner_is_rejected_before_reading_or_storing(
     store = mocker.spy(files, "store")
     stream = Mock()
 
-    with patch("services.plugin_file_upload_service.verify_plugin_file_signature", return_value=True):
-        with pytest.raises(PluginFileUploadAccessDeniedError):
-            _upload(service, stream=stream, user_id="unknown-user", user_from="account")
+    with pytest.raises(PluginFileUploadAccessDeniedError):
+        _upload(service, stream=stream, user_id="unknown-user", user_from="account")
 
     stream.read.assert_not_called()
     store.assert_not_called()
@@ -189,8 +183,7 @@ def test_signed_size_reads_only_one_byte_beyond_the_limit(
     stream = Mock()
     stream.read.return_value = b"data"
 
-    with patch("services.plugin_file_upload_service.verify_plugin_file_signature", return_value=True):
-        _upload(service, stream=stream, max_size=4)
+    _upload(service, stream=stream, max_size=4)
 
     stream.read.assert_called_once_with(5)
     assert store.call_args.kwargs["content"] == b"data"
@@ -205,8 +198,7 @@ def test_zero_signed_size_accepts_an_empty_file(
     stream = Mock()
     stream.read.return_value = b""
 
-    with patch("services.plugin_file_upload_service.verify_plugin_file_signature", return_value=True):
-        _upload(service, stream=stream, max_size=0)
+    _upload(service, stream=stream, max_size=0)
 
     stream.read.assert_called_once_with(1)
     assert store.call_args.kwargs["content"] == b""
@@ -230,9 +222,8 @@ def test_signed_size_rejects_oversized_content_before_storage(
     stream = Mock()
     stream.read.return_value = content
 
-    with patch("services.plugin_file_upload_service.verify_plugin_file_signature", return_value=True):
-        with pytest.raises(FileTooLargeError, match="signed upload limit"):
-            _upload(service, stream=stream, max_size=max_size)
+    with pytest.raises(FileTooLargeError, match="signed upload limit"):
+        _upload(service, stream=stream, max_size=max_size)
 
     stream.read.assert_called_once_with(max_size + 1)
     store.assert_not_called()

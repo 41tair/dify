@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session, configure_mappers
 
 from constants import HIDDEN_VALUE
 from core.helper import encrypter
-from core.workflow.file_reference import build_file_reference
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from extensions.storage.storage_type import StorageType
 from factories import variable_factory
@@ -58,6 +57,7 @@ from models.workflow import (
     is_system_variable_editable,
 )
 from models.workflow import WorkflowType as ModelWorkflowType
+from runtime_contracts.file_reference import build_file_reference
 
 
 class TestConversationVariableCases:

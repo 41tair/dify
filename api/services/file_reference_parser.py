@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from enum import Enum
 
-from core.workflow.file_reference import is_canonical_file_reference, resolve_file_record_id
+from runtime_contracts.file_reference import is_canonical_file_reference, resolve_file_record_id
 from services.entities.upload_file import UploadFileReferenceCandidate
 
 CANONICAL_FILE_REFERENCE_PREFIX = "dify-file-ref:"

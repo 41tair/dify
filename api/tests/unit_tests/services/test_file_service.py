@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.file import remote_fetcher
+from adapters.files import remote_fetcher
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.file import helpers as file_helpers

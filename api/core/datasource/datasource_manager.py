@@ -7,8 +7,8 @@ from typing import Any, cast
 from sqlalchemy import select
 
 import contexts
+from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
-from core.app.file_access import DatabaseFileAccessController
 from core.datasource.__base.datasource_plugin import DatasourcePlugin
 from core.datasource.__base.datasource_provider import DatasourcePluginProviderController
 from core.datasource.entities.datasource_entities import (
@@ -28,7 +28,6 @@ from core.datasource.website_crawl.website_crawl_provider import WebsiteCrawlDat
 from core.db.session_factory import session_factory
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.utils.chunk_merger import merge_blob_chunks
-from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.datasource.entities import DatasourceParameter, OnlineDriveDownloadFileParam
 from factories import file_factory
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
@@ -36,6 +35,7 @@ from graphon.file import File, FileTransferMethod, FileType, get_file_type_by_mi
 from graphon.node_events import NodeRunResult, StreamChunkEvent, StreamCompletedEvent
 from models.model import UploadFile
 from models.tools import ToolFile
+from runtime_contracts.file_reference import build_file_reference
 
 logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()

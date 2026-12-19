@@ -7,10 +7,10 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.access import DatabaseFileAccessController
+from adapters.files.tool_file_manager import ToolFileManager
 from configs import dify_config
-from core.app.file_access import DatabaseFileAccessController
 from core.plugin.impl.oauth import OAuthHandler
-from core.tools.tool_file_manager import ToolFileManager
 from enums import QuotaType
 from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import storage

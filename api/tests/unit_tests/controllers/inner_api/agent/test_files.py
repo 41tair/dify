@@ -13,12 +13,11 @@ from redis import Redis
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.file_runtime import create_dify_workflow_file_runtime
+from adapters.files.signature import verify_plugin_file_signature, verify_tool_file_signature
 from controllers.console.wraps import _is_setup_completed
 from controllers.inner_api import bp
 from controllers.inner_api.agent.files import AgentFileUploadRequestPayload
-from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
-from core.tools.signature import verify_plugin_file_signature, verify_tool_file_signature
-from core.workflow.file_reference import build_file_reference
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
 from enums.creator import CreatorUserRole
@@ -30,7 +29,8 @@ from models.enums import DEFAULT_END_USER_SESSION_ID, EndUserType
 from models.model import EndUser
 from models.tools import ToolFile
 from repositories.plugin_end_user_repository import PluginEndUserRepository
-from services.plugin_file_upload_service import PluginUploadUserFrom
+from runtime_contracts.file_reference import build_file_reference
+from services.entities.file_delivery import PluginUploadUserFrom
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_account, make_end_user, make_tenant, make_upload_file
 

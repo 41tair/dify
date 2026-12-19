@@ -45,3 +45,18 @@ class ToolFileMetadata:
     name: str
     mime_type: str
     size: int
+
+
+@dataclass(frozen=True, slots=True)
+class StoredToolFile:
+    """Committed tool metadata. Raw uploads have no original URL, standalone files no conversation."""
+
+    id: str
+    tenant_id: str
+    user_id: str
+    conversation_id: str | None
+    file_key: str
+    name: str
+    mimetype: str
+    size: int
+    original_url: str | None

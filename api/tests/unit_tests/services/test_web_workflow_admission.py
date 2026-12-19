@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants.end_user_connections import ConnectionCredentialStatus, ConnectionCredentialType
 from context.connection_execution import ConnectionExecutionContext, ExecutionConnectionSelection
+from context.file_access import get_current_file_access_scope
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
@@ -20,8 +21,6 @@ from core.app.entities.app_invoke_entities import (
     UserFrom,
     WorkflowAppGenerateEntity,
 )
-from core.app.file_access import get_current_file_access_scope
-from core.workflow.file_reference import build_file_reference
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
@@ -32,6 +31,7 @@ from models.model import App, AppMode, EndUser, Site, UploadFile
 from models.workflow import Workflow, WorkflowRun, WorkflowType
 from repositories.entities.web_execution import WebExecutionResourcesChangedError
 from repositories.web_migration_repository import WebMigrationRepository
+from runtime_contracts.file_reference import build_file_reference
 from services.app.file_input_defaults import grant_file_default_access
 from services.web_migration_service import GuestMigrationNotReadyError
 from services.web_workflow_admission import WebWorkflowEntity, web_workflow_launch, web_workflow_worker

@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import and_, case, delete, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.file_access import DatabaseFileAccessController
+from adapters.files.access import DatabaseFileAccessController
 from core.human_input_v2.shared import AccountId
 from enums.account import TenantAccountRole
 from libs.datetime_utils import ensure_naive_utc

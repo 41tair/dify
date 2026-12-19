@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from core.file import remote_fetcher
+from adapters.files import remote_fetcher
 from core.tools.errors import ToolSSRFError
 from services.dsl_content import DSL_MAX_SIZE
 from services.dsl_source import YamlUrlFetchError, fetch_yaml_url

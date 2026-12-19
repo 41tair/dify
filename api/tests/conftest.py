@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 
-from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
+from adapters.files.file_runtime import create_dify_workflow_file_runtime
 from graphon.file.runtime import use_workflow_file_runtime
 from models.base import TypeBase
 

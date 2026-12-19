@@ -44,7 +44,6 @@ from libs.exception import BaseHTTPException
 from libs.helper import dump_response
 from services.entities.file_grant_entities import (
     FileContent,
-    FileGrantClaims,
     FileGrantContext,
     FileGrantScope,
     FileKind,
@@ -135,7 +134,7 @@ class GrantedFileUploadApi(Resource):
         }
     )
     @files_ns.response(201, "File uploaded", files_ns.models[FileResponse.__name__])
-    def post(self, grant: FileGrantClaims):
+    def post(self, grant: FileGrantContext):
         upload = _single_upload()
         upload_file = _store_upload(
             grant,
@@ -143,7 +142,7 @@ class GrantedFileUploadApi(Resource):
             stream=upload.stream,
             mimetype=upload.mimetype,
         )
-        return _granted_file_response(upload_file), 201
+        return dump_response(FileResponse, upload_file), 201
 
 
 @files_ns.route("/appdeploy/remote-upload")
@@ -164,7 +163,7 @@ class GrantedRemoteFileUploadApi(Resource):
         }
     )
     @files_ns.response(201, "Remote file uploaded", files_ns.models[RemoteFileUploadResponse.__name__])
-    def post(self, grant: FileGrantClaims):
+    def post(self, grant: FileGrantContext):
         try:
             payload = RemoteFileUploadPayload.model_validate(files_ns.payload or {})
         except ValidationError as exc:
@@ -172,7 +171,7 @@ class GrantedRemoteFileUploadApi(Resource):
 
         try:
             upload_file = application_services().file_grants.store_remote_upload(
-                context=_grant_context(grant),
+                context=grant,
                 url=str(payload.url),
             )
         except RemoteFileUnavailableError as exc:
@@ -185,7 +184,7 @@ class GrantedRemoteFileUploadApi(Resource):
             raise BlockedFileExtensionError(exc.description) from exc
         except services.errors.file.UnsupportedFileTypeError as caught_error:
             raise UnsupportedFileTypeError() from caught_error
-        return _remote_granted_file_response(upload_file), 201
+        return dump_response(FileResponse, upload_file) | {"url": upload_file.source_url}, 201
 
 
 @files_ns.route("/appdeploy/produced")
@@ -204,11 +203,11 @@ class ProducedFileApi(Resource):
         }
     )
     @files_ns.response(201, "Produced file stored", files_ns.models[ProducedFileResponse.__name__])
-    def post(self, grant: FileGrantClaims):
+    def post(self, grant: FileGrantContext):
         upload = _single_upload()
         try:
             tool_file, access = application_services().file_grants.store_produced(
-                context=_grant_context(grant),
+                context=grant,
                 filename=upload.filename,
                 stream=upload.stream,
                 mimetype=upload.mimetype,
@@ -244,7 +243,7 @@ class GrantedFileResolveApi(Resource):
         }
     )
     @files_ns.response(200, "Files resolved", files_ns.models[FileResolveResponse.__name__])
-    def post(self, grant: FileGrantClaims):
+    def post(self, grant: FileGrantContext):
         try:
             payload = FileResolvePayload.model_validate(files_ns.payload or {})
         except ValidationError as exc:
@@ -253,7 +252,7 @@ class GrantedFileResolveApi(Resource):
         refs = [FileRef(id=ref.id, kind=ref.kind) for ref in payload.files]
         try:
             resolved = application_services().file_grants.resolve_file_access(
-                context=_grant_context(grant),
+                context=grant,
                 refs=refs,
             )
         except EndUserNotFoundError as exc:
@@ -338,7 +337,7 @@ def _single_upload() -> FileStorage:
 
 
 def _store_upload(
-    grant: FileGrantClaims,
+    grant: FileGrantContext,
     *,
     filename: str,
     stream: IO[bytes],
@@ -346,7 +345,7 @@ def _store_upload(
 ) -> StoredUpload:
     try:
         return application_services().file_grants.store_upload(
-            context=_grant_context(grant),
+            context=grant,
             filename=filename,
             stream=stream,
             mimetype=mimetype,
@@ -359,37 +358,6 @@ def _store_upload(
         raise BlockedFileExtensionError(exc.description) from exc
     except services.errors.file.UnsupportedFileTypeError as caught_error:
         raise UnsupportedFileTypeError() from caught_error
-
-
-def _grant_context(grant: FileGrantClaims) -> FileGrantContext:
-    return FileGrantContext(tenant_id=grant.tenant_id, app_id=grant.app_id, end_user_id=grant.sub)
-
-
-def _granted_file_response(upload_file: StoredUpload) -> dict[str, object]:
-    """Answer an upload exactly as dify's own upload endpoints answer it.
-
-    A client moving off ``POST /v1/files/upload`` must not have to read a second
-    shape, so the same model reads the same ``upload_files`` row: every key dify
-    leaves null for such a row is null here too. Only the value of ``source_url``
-    is ours. Dify signs a ``file-preview`` URL there and this channel signs a
-    content-token URL, which keeps that key's promise of a signed URL that
-    retrieves the file while keeping the grant its only way in.
-    """
-
-    signed_url, _ = application_services().file_grants.content_urls(file_id=upload_file.id, kind=FileKind.UPLOAD)
-    return dump_response(FileResponse, upload_file) | {"source_url": signed_url}
-
-
-def _remote_granted_file_response(upload_file: StoredUpload) -> dict[str, object]:
-    """Answer a remote upload with the upload shape plus dify's ``url`` key.
-
-    Reuses the URL already signed for ``source_url`` rather than signing a
-    second one, so the two keys are one value under the two names dify's two
-    kinds of client look for.
-    """
-
-    response = _granted_file_response(upload_file)
-    return response | {"url": response["source_url"]}
 
 
 __all__ = [

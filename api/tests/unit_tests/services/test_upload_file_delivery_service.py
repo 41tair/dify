@@ -6,17 +6,14 @@ import pytest
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
+from constants import IMAGE_EXTENSIONS
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
-from services.errors.file import UnsupportedFileTypeError
-from services.upload_file_delivery_service import (
-    UploadFileDelivery,
-    UploadFileDeliveryNotFoundError,
-    UploadFileDeliveryRecord,
-    UploadFileDeliveryService,
-)
+from services.entities.file_delivery import UploadFileDelivery, UploadFileDeliveryRecord
+from services.errors.file import UnsupportedFileTypeError, UploadFileDeliveryNotFoundError
+from services.upload_file_delivery_service import UploadFileDeliveryService
 from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file
 
 
@@ -66,7 +63,10 @@ def service(
     files: UploadFileDeliveryQueryRepository, storage: Storage, account_application_services: ApplicationServices
 ) -> UploadFileDeliveryService:
     return UploadFileDeliveryService(
-        files=files, storage=storage, access=account_application_services.external_agents.test_file_access
+        image_extensions=IMAGE_EXTENSIONS,
+        files=files,
+        storage=storage,
+        access=account_application_services.external_agents.test_file_access,
     )
 
 

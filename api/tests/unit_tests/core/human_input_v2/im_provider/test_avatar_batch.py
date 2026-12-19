@@ -23,7 +23,7 @@ def test_batch_preserves_order_skips_missing_urls_and_downloads_shared_urls_once
             request=httpx.Request("GET", url),
         )
 
-    mocker.patch("core.file.remote_fetcher.make_request", side_effect=download)
+    mocker.patch("adapters.files.remote_fetcher.make_request", side_effect=download)
 
     result = read_avatars(
         [
@@ -53,7 +53,7 @@ def test_batch_propagates_failed_download(mocker: MockerFixture, status: int) ->
             request=httpx.Request("GET", url),
         )
 
-    mocker.patch("core.file.remote_fetcher.make_request", side_effect=download)
+    mocker.patch("adapters.files.remote_fetcher.make_request", side_effect=download)
     urls = ["https://example.invalid/first", "https://example.invalid/failed", "https://example.invalid/last"]
 
     with pytest.raises(AvatarReadError) as exc_info:
@@ -67,7 +67,7 @@ def test_batch_propagates_failed_download(mocker: MockerFixture, status: int) ->
 
 def test_batch_returns_none_for_not_found_avatar(mocker: MockerFixture) -> None:
     mocker.patch(
-        "core.file.remote_fetcher.make_request",
+        "adapters.files.remote_fetcher.make_request",
         return_value=httpx.Response(404, request=httpx.Request("GET", "https://example.invalid/missing")),
     )
 
@@ -75,7 +75,7 @@ def test_batch_returns_none_for_not_found_avatar(mocker: MockerFixture) -> None:
 
 
 def test_batch_with_only_missing_urls_does_not_download(mocker: MockerFixture) -> None:
-    download = mocker.patch("core.file.remote_fetcher.make_request")
+    download = mocker.patch("adapters.files.remote_fetcher.make_request")
 
     assert read_avatars([None, None]) == (None, None)
     assert read_avatars([]) == ()

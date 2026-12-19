@@ -42,7 +42,6 @@ from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
 from core.app.llm import model_access
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
-from core.workflow.file_reference import build_file_reference, is_canonical_file_reference
 from core.workflow.nodes.agent_v2.dify_tools_builder import (
     WorkflowAgentDifyToolLayersBuilder,
     WorkflowAgentDifyToolsBuilder,
@@ -69,6 +68,7 @@ from graphon.model_runtime.entities.message_entities import (
 )
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AgentSoulToolsConfig
 from models.provider_ids import ModelProviderID
+from runtime_contracts.file_reference import build_file_reference, is_canonical_file_reference
 from services.agent.knowledge_runtime_config import (
     KnowledgeModelFactoryProvider,
     build_knowledge_fs_layer_config,

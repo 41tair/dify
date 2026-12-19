@@ -16,7 +16,7 @@ import uuid
 import httpx
 from werkzeug.http import parse_options_header
 
-from core.file import remote_fetcher
+from adapters.files import remote_fetcher
 
 
 def extract_filename(url_or_path: str, content_disposition: str | None) -> str | None:

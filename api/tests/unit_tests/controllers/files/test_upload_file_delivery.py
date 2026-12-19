@@ -7,12 +7,9 @@ from flask import Flask
 from werkzeug.exceptions import NotFound, UnprocessableEntity
 
 import controllers.files.upload_file_delivery as module
+from services.entities.file_delivery import UploadFileDelivery, UploadFileDeliveryRecord
 from services.errors.file import UnsupportedFileTypeError as UnsupportedFileTypeServiceError
-from services.upload_file_delivery_service import (
-    UploadFileDelivery,
-    UploadFileDeliveryNotFoundError,
-    UploadFileDeliveryRecord,
-)
+from services.errors.file import UploadFileDeliveryNotFoundError
 
 
 def _delivery(

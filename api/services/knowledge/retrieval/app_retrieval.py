@@ -13,9 +13,9 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.callback_handler.index_tool_callback_handler import DatasetIndexToolCallbackHandler
 from core.rag.models.document import Document
-from core.workflow.file_reference import build_file_reference
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.nodes.llm.entities import ModelConfig as RetrievalMetadataModelConfig
+from runtime_contracts.file_reference import build_file_reference
 from services.knowledge.entities.citation import to_retrieval_source_metadata
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, RetrievalMode, RoutingStrategy, Source
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever

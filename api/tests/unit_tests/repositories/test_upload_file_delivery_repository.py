@@ -8,7 +8,8 @@ from extensions.storage.storage_type import StorageType
 from models.account import Tenant
 from models.model import UploadFile
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
-from services.upload_file_delivery_service import UploadFileDeliveryNotFoundError, UploadFileDeliveryRecord
+from services.entities.file_delivery import UploadFileDeliveryRecord
+from services.errors.file import UploadFileDeliveryNotFoundError
 
 WORKSPACE_ID = "11111111-1111-1111-1111-111111111111"
 OTHER_WORKSPACE_ID = "22222222-2222-2222-2222-222222222222"

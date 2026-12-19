@@ -2,10 +2,11 @@
 
 from typing import override
 
-from core.tools.signature import sign_tool_file
-from core.tools.tool_file_manager import ToolFileManager, resolve_extension
-from core.workflow.file_reference import build_file_reference
-from services.plugin_file_upload_service import PluginFileUploadFiles, PluginFileUploadResult
+from adapters.files.signature import sign_tool_file
+from adapters.files.tool_file_manager import ToolFileManager, resolve_extension
+from runtime_contracts.file_reference import build_file_reference
+from services.entities.file_delivery import PluginFileUploadResult
+from services.plugin_file_upload_service import PluginFileUploadFiles
 
 
 class ToolFilePluginUploadGateway(PluginFileUploadFiles):

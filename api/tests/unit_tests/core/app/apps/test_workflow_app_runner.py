@@ -1690,7 +1690,7 @@ class TestWorkflowHumanInputCompletionCases:
             return_value=sqlite_session.get_bind(),
         )
         submitted_at = 1_700_000_000
-        monkeypatch.setattr("core.app.workflow.file_runtime.time.time", lambda: submitted_at)
+        monkeypatch.setattr("adapters.files.signature.time.time", lambda: submitted_at)
         factory = DifyFileReferenceFactory(build_test_run_context())
         saved_files = []
         for name in ("first.txt", "second.txt"):
@@ -1743,7 +1743,7 @@ class TestWorkflowHumanInputCompletionCases:
         sqlite_session.commit()
 
         monkeypatch.setattr(
-            "core.app.workflow.file_runtime.time.time", lambda: submitted_at + dify_config.FILES_ACCESS_TIMEOUT + 1
+            "adapters.files.signature.time.time", lambda: submitted_at + dify_config.FILES_ACCESS_TIMEOUT + 1
         )
         assert not any(url_is_valid(file) for file in saved_files)
         queue, publish_spy = workflow_queue

@@ -32,7 +32,6 @@ from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, Us
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.tools.entities.tool_entities import EmojiIconDict
-from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent.agent_node import AgentNode as LegacyAgentNode
 from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder, WorkflowAgentToolLayers
 from core.workflow.nodes.agent_v2.output_failure_orchestrator import FailedOutput, OutputFailureKind
@@ -68,6 +67,7 @@ from models.agent_config_entities import (
     WorkflowNodeJobConfig,
 )
 from models.workflow import Workflow
+from runtime_contracts.file_reference import build_file_reference
 from services.tracing.adapters import CeleryTraceEmitter
 from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill
 from tests.helpers.unit.config_override import apply_config_overrides

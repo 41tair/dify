@@ -11,8 +11,8 @@ import pytest
 from pydantic import BaseModel, JsonValue
 
 import core.tools.utils.message_transformer as mt
+from context.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.tools.entities.tool_entities import ToolInvokeMessage
 from core.tools.tool_engine import ToolEngine
 from core.tools.utils.message_transformer import ToolFileMessageTransformer, safe_json_dict, safe_json_value

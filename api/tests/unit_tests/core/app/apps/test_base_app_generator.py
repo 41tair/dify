@@ -10,10 +10,9 @@ import pytest
 from sqlalchemy import Engine, inspect
 from sqlalchemy.orm import Session
 
+from context.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
-from core.workflow.file_reference import resolve_file_record_id
 from extensions.storage.storage_type import StorageType
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus
 from graphon.file import File, FileType
@@ -21,6 +20,7 @@ from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from models import UploadFile, Workflow, WorkflowRun
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.workflow import WorkflowType as ModelWorkflowType
+from runtime_contracts.file_reference import resolve_file_record_id
 from tests.helpers.unit.config_override import apply_config_overrides
 
 

@@ -231,7 +231,7 @@ def test_directory_includes_available_avatar_and_fails_on_download_errors(
     )
     _install_clients(monkeypatch, [_TokenClient("token")], {"token": directory_client})
     download = mocker.patch(
-        "core.file.remote_fetcher.make_request",
+        "adapters.files.remote_fetcher.make_request",
         return_value=httpx.Response(
             status,
             headers={"Content-Type": content_type},
@@ -270,7 +270,7 @@ def test_directory_fails_on_avatar_transport_failure(
         user_get_route=lambda user_id: {"userid": user_id, "avatar": "https://example.invalid/avatar.png"},
     )
     _install_clients(monkeypatch, [_TokenClient("token")], {"token": directory_client})
-    mocker.patch("core.file.remote_fetcher.make_request", side_effect=httpx.ReadTimeout("private request details"))
+    mocker.patch("adapters.files.remote_fetcher.make_request", side_effect=httpx.ReadTimeout("private request details"))
 
     result = wecom_module.WeComIMProviderAdapter(_credentials()).directory.read_directory()
 

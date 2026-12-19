@@ -11,6 +11,7 @@ from flask import Flask
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from context.file_access import get_current_file_access_scope
 from core.app.apps.agent_chat.app_generator import AgentChatAppGenerator
 from core.app.apps.agent_chat.app_runner import AgentChatAppRunner
 from core.app.apps.exc import GenerateTaskStoppedError
@@ -20,7 +21,6 @@ from core.app.entities.app_invoke_entities import (
     InvokeFrom,
 )
 from core.app.entities.queue_entities import QueueErrorEvent
-from core.app.file_access import get_current_file_access_scope
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from models import Account
 from models.model import App, AppMode, AppModelConfig, Conversation, Message

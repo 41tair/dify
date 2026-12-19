@@ -18,9 +18,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
 
+from adapters.files.tool_file_manager import ToolFileManager
+from repositories.file.tool_file_repository import create_tool_file
+from services.entities.file_access import StoredToolFile
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
-from core.tools.tool_file_manager import ToolFileManager
 from extensions.storage.opendal_storage import OpenDALStorage
 from models.account import Account
 from models.agent import (
@@ -105,8 +107,8 @@ class _FakeToolFileManager(ToolFileManager):
         file_binary: bytes,
         mimetype: str,
         filename: str | None = None,
-    ) -> ToolFile:
-        tool_file = ToolFile(
+    ) -> StoredToolFile:
+        tool_file = create_tool_file(session_factory.create_session,
             user_id=user_id,
             tenant_id=tenant_id,
             conversation_id=conversation_id,
@@ -116,10 +118,6 @@ class _FakeToolFileManager(ToolFileManager):
             name=filename or "file.bin",
             size=len(file_binary),
         )
-        tool_file.id = str(uuid4())
-        with session_factory.create_session() as session:
-            session.add(tool_file)
-            session.commit()
         self.stored[tool_file.file_key] = file_binary
         return tool_file
 

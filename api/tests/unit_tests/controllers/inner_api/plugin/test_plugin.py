@@ -44,9 +44,9 @@ from core.plugin.entities.request import (
     RequestInvokeTextEmbedding,
     RequestListModels,
 )
-from core.workflow.file_reference import build_file_reference
 from graphon.model_runtime.entities.model_entities import ModelType
 from models import Account, Tenant
+from runtime_contracts.file_reference import build_file_reference
 from services.plugin.app_invocation import PluginAppInvocationService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_tenant

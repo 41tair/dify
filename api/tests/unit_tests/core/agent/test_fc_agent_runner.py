@@ -14,6 +14,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from context.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.agent.cot_chat_agent_runner import CotChatAgentRunner
 from core.agent.entities import AgentEntity
 from core.agent.errors import AgentMaxIterationError
@@ -24,7 +25,6 @@ from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, CreditUsageCreatedBy, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import QueueMessageFileEvent
-from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.credit_usage import CreditUsageAppType
 from core.model_manager import ModelInstance
 from core.plugin.impl.model import PluginModelClient

@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.tools.entities.tool_entities import ToolInvokeMessage
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
-from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent.exceptions import ToolFileNotFoundError
 from core.workflow.nodes.agent.message_transformer import AgentMessageTransformer
 from graphon.enums import BuiltinNodeTypes
@@ -14,6 +13,7 @@ from graphon.file import File, FileTransferMethod, FileType
 from graphon.node_events import StreamChunkEvent, StreamCompletedEvent
 from graphon.variables.segments import ArrayFileSegment
 from models import ToolFile
+from runtime_contracts.file_reference import build_file_reference
 
 
 def _file() -> File:

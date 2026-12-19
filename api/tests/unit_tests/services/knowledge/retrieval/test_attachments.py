@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import Engine, delete, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from context.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.rag.models.document import Document as RagDocument

@@ -20,12 +20,12 @@ from core.tools.errors import (
     ToolProviderCredentialValidationError,
     ToolProviderNotFoundError,
 )
-from core.workflow.file_reference import build_file_reference, is_canonical_file_reference, resolve_file_record_id
 from extensions.application_services.agent import build_agent_tool_inner_service
 from graphon.file import File, FileTransferMethod, FileType
 from models import ToolFile
 from models.model import App, AppMode
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from runtime_contracts.file_reference import build_file_reference, is_canonical_file_reference, resolve_file_record_id
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.entities.agent_tool_inner import AgentToolInvokeRequest
 from services.errors.agent_inner import (
@@ -173,7 +173,7 @@ def test_media_tool_observations_read_tool_files_committed_in_separate_transacti
     try:
         snapshot_factory = sessionmaker(bind=snapshot_engine, expire_on_commit=False)
         monkeypatch.setattr(session_factory_module, "_session_maker", snapshot_factory)
-        monkeypatch.setattr("core.tools.tool_file_manager.storage.save", lambda *_args: None)
+        monkeypatch.setattr("adapters.files.tool_file_manager.storage.save", lambda *_args: None)
         with snapshot_factory() as setup_session:
             _persist_app(setup_session)
             service = _service(setup_session)

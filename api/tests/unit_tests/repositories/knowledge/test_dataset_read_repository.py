@@ -13,14 +13,14 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.app.file_access.scope import (
+from adapters.files.signature import verify_tool_file_signature
+from context.file_access import (
     FileAccessScope,
     bind_file_access_scope,
     get_current_file_access_scope,
     grant_upload_file_access,
 )
-from core.tools.signature import verify_tool_file_signature
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from enums.account import TenantAccountRole
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType

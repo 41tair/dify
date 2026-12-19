@@ -14,6 +14,10 @@ class InvalidFileGrantError(Exception):
     pass
 
 
+class FileGrantScopeDeniedError(Exception):
+    pass
+
+
 class GrantTtlTooLongError(Exception):
     pass
 

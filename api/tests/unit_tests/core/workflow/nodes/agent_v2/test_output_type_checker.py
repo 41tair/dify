@@ -9,7 +9,6 @@ from collections.abc import Mapping
 
 import pytest
 
-from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent_v2.output_type_checker import (
     OutputTypeCheckStatus,
     PerOutputTypeChecker,
@@ -20,6 +19,7 @@ from models.agent_config_entities import (
     DeclaredOutputConfig,
     DeclaredOutputType,
 )
+from runtime_contracts.file_reference import build_file_reference
 
 
 class StubFileValidator:

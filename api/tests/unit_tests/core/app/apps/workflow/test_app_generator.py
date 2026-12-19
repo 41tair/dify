@@ -17,6 +17,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import core.app.apps.workflow.app_generator as _workflow_app_generator
 import core.app.apps.workflow.app_generator as app_generator_module
+from adapters.files.access import DatabaseFileAccessController
+from adapters.files.file_runtime import DifyWorkflowFileRuntime
+from adapters.files.tool_file_manager import ToolFileManager
 from controllers.inner_api.plugin.wraps import get_user
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
@@ -27,18 +30,14 @@ from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueErrorEvent, QueueWorkflowSucceededEvent
-from core.app.file_access import DatabaseFileAccessController
 from core.app.layers.pause_state_persist_layer import (
     PauseStateLayerConfig,
     WorkflowResumptionContext,
     _WorkflowGenerateEntityWrapper,
 )
-from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
 from core.human_input_v2.resolved_form import ResolvedForm
 from core.human_input_v2.shared.values import RecipientId, TenantId
 from core.repositories import SQLAlchemyWorkflowExecutionRepository, SQLAlchemyWorkflowNodeExecutionRepository
-from core.tools.tool_file_manager import ToolFileManager
-from core.workflow.file_reference import build_file_reference
 from core.workflow.node_runtime import resolve_dify_run_context
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from enums.creator import CreatorUserRole
@@ -57,6 +56,7 @@ from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTrigger
 from repositories.entities.workflow_execution import WorkflowExecutionIdentity
 from repositories.human_input_v2.form_repository import Form, FormCreateParams
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
+from runtime_contracts.file_reference import build_file_reference
 from services.file_adapters import build_file_service
 from services.file_request_service import FileRequestService
 from services.human_input_v2.submission_service import HumanInputSubmissionService
@@ -1181,7 +1181,7 @@ class TestAppGeneratorExtraCases:
             lambda response, invoke_from: response,
         )
         monkeypatch.setattr(generator, "_restore_workflow_run_graph", lambda **kwargs: None)
-        monkeypatch.setattr("core.tools.tool_file_manager.storage.save", lambda *args: None)
+        monkeypatch.setattr("adapters.files.tool_file_manager.storage.save", lambda *args: None)
         monkeypatch.setattr("controllers.inner_api.plugin.wraps.db", _workflow_app_generator.db)
         if resuming == "fresh":
             generator.generate(

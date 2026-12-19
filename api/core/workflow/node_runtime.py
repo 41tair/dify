@@ -11,12 +11,10 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.access import DatabaseFileAccessController
+from adapters.files.tool_file_manager import ToolFileManager
+from context.file_access import grant_upload_file_access, is_retriever_segment_access_granted
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
-from core.app.file_access import (
-    DatabaseFileAccessController,
-    grant_upload_file_access,
-    is_retriever_segment_access_granted,
-)
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
 from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import ParentTraceContext
@@ -36,10 +34,8 @@ from core.repositories.human_input_repository import (
 from core.tools.entities.tool_entities import ToolProviderType as CoreToolProviderType
 from core.tools.errors import ToolInvokeError
 from core.tools.tool_engine import ToolEngine
-from core.tools.tool_file_manager import ToolFileManager
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
-from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.human_input.entities import (
     FileInputConfig,
     FileListInputConfig,
@@ -79,6 +75,7 @@ from graphon.nodes.tool_runtime_entities import (
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from models.dataset import SegmentAttachmentBinding
 from models.model import UploadFile
+from runtime_contracts.file_reference import build_file_reference
 from services.file_adapters import build_file_service
 from services.file_service import UploadFileCreator
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService

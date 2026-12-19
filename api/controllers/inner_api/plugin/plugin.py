@@ -3,6 +3,7 @@ import re
 from flask_restx import Resource
 from sqlalchemy.orm import Session
 
+from adapters.files.signature import bind_file_uri, get_signed_file_uri_for_plugin
 from configs import dify_config
 from controllers.console.app.wraps import with_session
 from controllers.console.wraps import setup_required
@@ -34,7 +35,6 @@ from core.plugin.entities.request import (
     RequestRequestUploadFile,
 )
 from core.tools.entities.tool_entities import ToolProviderType
-from core.tools.signature import bind_file_uri, get_signed_file_uri_for_plugin
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from graphon.model_runtime.errors.invoke import (

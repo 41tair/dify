@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.apps.agent_app import session_store
 from core.app.apps.agent_app.session_store import AgentAppSessionScope, AgentAppWorkspaceStore
-from core.workflow.file_reference import build_file_reference
 from models.agent import (
     AgentConfigVersionKind,
     AgentHomeSnapshot,
@@ -19,6 +18,7 @@ from models.agent import (
 )
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation
+from runtime_contracts.file_reference import build_file_reference
 from services.agent.workspace_service import AgentWorkspaceService
 from services.errors.file import UploadFileReferenceNotFoundError
 from tests.helpers.unit.model_factories import make_upload_file

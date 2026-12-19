@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, Literal, override
 from core.app.app_config.entities import DatasetRetrieveConfigEntity
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.credit_usage import CreditUsageAppType
-from core.workflow.file_reference import parse_file_reference
 from graphon.enums import (
     BuiltinNodeTypes,
     WorkflowNodeExecutionMetadataKey,
@@ -25,6 +24,7 @@ from graphon.variables import (
 )
 from graphon.variables.segments import ArrayObjectSegment
 from graphon.variables.template_resolution import convert_template
+from runtime_contracts.file_reference import parse_file_reference
 from services.errors.knowledge_retrieval import KnowledgeRetrievalError, RateLimitExceededError
 from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, KnowledgeRetrievalResult, RetrievalMode

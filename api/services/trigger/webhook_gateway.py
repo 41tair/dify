@@ -1,7 +1,7 @@
 """Native webhook file storage through the shared tool-file owner."""
 
-from core.app.file_access import DatabaseFileAccessController
-from core.tools.tool_file_manager import ToolFileManager
+from adapters.files.access import DatabaseFileAccessController
+from adapters.files.tool_file_manager import ToolFileManager
 from factories import file_factory
 from graphon.file import File, FileTransferMethod
 

@@ -14,11 +14,9 @@ import httpx
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.tools.tool_file_manager as tool_file_manager_module
-from core.tools.tool_file_manager import ToolFileManager
-from enums.creator import CreatorUserRole
-from graphon.file import FileTransferMethod, FileType
-from models.model import MessageFile
+import adapters.files.tool_file_manager as tool_file_manager_module
+from adapters.files.tool_file_manager import ToolFileManager
+from graphon.file import FileTransferMethod
 from models.tools import ToolFile
 
 
@@ -45,22 +43,6 @@ def _tool_file(*, file_key: str = "k1", mimetype: str = "text/plain", name: str 
     )
 
 
-def _message_file(*, url: str | None) -> MessageFile:
-    return MessageFile(
-        message_id=str(uuid4()),
-        type=FileType.IMAGE,
-        transfer_method=FileTransferMethod.TOOL_FILE,
-        created_by_role=CreatorUserRole.ACCOUNT,
-        created_by=str(uuid4()),
-        url=url,
-    )
-
-
-def test_tool_file_manager_sign_file_builds_url() -> None:
-    url = ToolFileManager.sign_file("tf-1", ".png")
-    assert "/files/tools/tf-1.png" in url
-
-
 def test_create_file_by_raw_stores_file_and_persists_record(sqlite_tool_file_session: Session) -> None:
     manager = ToolFileManager()
     user_id = str(uuid4())
@@ -68,9 +50,9 @@ def test_create_file_by_raw_stores_file_and_persists_record(sqlite_tool_file_ses
     conversation_id = str(uuid4())
 
     with (
-        patch("core.tools.tool_file_manager.storage") as storage,
-        patch("core.tools.tool_file_manager.guess_extension", return_value=".txt"),
-        patch("core.tools.tool_file_manager.uuid4", return_value=UUID(int=0xABC)),
+        patch("adapters.files.tool_file_manager.storage") as storage,
+        patch("adapters.files.tool_file_manager.guess_extension", return_value=".txt"),
+        patch("adapters.files.tool_file_manager.uuid4", return_value=UUID(int=0xABC)),
     ):
         file_model = manager.create_file_by_raw(
             user_id=user_id,
@@ -95,8 +77,8 @@ def test_create_file_by_raw_prefers_filename_extension_over_mimetype(
     tenant_id = str(uuid4())
 
     with (
-        patch("core.tools.tool_file_manager.storage") as storage,
-        patch("core.tools.tool_file_manager.uuid4", return_value=UUID(int=0xABC)),
+        patch("adapters.files.tool_file_manager.storage") as storage,
+        patch("adapters.files.tool_file_manager.uuid4", return_value=UUID(int=0xABC)),
     ):
         file_model = manager.create_file_by_raw(
             user_id=str(uuid4()),
@@ -125,9 +107,9 @@ def test_create_file_by_url_downloads_and_persists_record(sqlite_tool_file_sessi
     )
 
     with (
-        patch("core.tools.tool_file_manager.storage") as storage,
-        patch("core.tools.tool_file_manager.uuid4", return_value=UUID(int=0xDEF)),
-        patch("core.tools.tool_file_manager.remote_fetcher.make_request", return_value=response),
+        patch("adapters.files.tool_file_manager.storage") as storage,
+        patch("adapters.files.tool_file_manager.uuid4", return_value=UUID(int=0xDEF)),
+        patch("adapters.files.tool_file_manager.remote_fetcher.make_request", return_value=response),
     ):
         file_model = manager.create_file_by_url(str(uuid4()), tenant_id, "https://example.com/f.bin", str(uuid4()))
 
@@ -151,9 +133,9 @@ def test_create_file_by_url_prefers_url_extension_over_mimetype(
     )
 
     with (
-        patch("core.tools.tool_file_manager.storage") as storage,
-        patch("core.tools.tool_file_manager.uuid4", return_value=UUID(int=0xABC)),
-        patch("core.tools.tool_file_manager.remote_fetcher.make_request", return_value=response),
+        patch("adapters.files.tool_file_manager.storage") as storage,
+        patch("adapters.files.tool_file_manager.uuid4", return_value=UUID(int=0xABC)),
+        patch("adapters.files.tool_file_manager.remote_fetcher.make_request", return_value=response),
     ):
         file_model = manager.create_file_by_url(
             str(uuid4()), tenant_id, "https://example.com/report.docx?download=1", str(uuid4())
@@ -170,61 +152,15 @@ def test_create_file_by_url_raises_on_timeout() -> None:
     manager = ToolFileManager()
 
     with patch(
-        "core.tools.tool_file_manager.remote_fetcher.make_request",
+        "adapters.files.tool_file_manager.remote_fetcher.make_request",
         side_effect=httpx.TimeoutException("timeout"),
     ):
         with pytest.raises(ValueError, match="timeout when downloading file"):
             manager.create_file_by_url("u1", "t1", "https://example.com/f.bin", "c1")
 
 
-def test_get_file_binary_returns_none_when_not_found(sqlite_tool_file_session: Session) -> None:
-    assert ToolFileManager().get_file_binary(str(uuid4())) is None
-
-
-def test_get_file_binary_returns_bytes_when_found(sqlite_tool_file_session: Session) -> None:
-    tool_file = _tool_file()
-    sqlite_tool_file_session.add(tool_file)
-    sqlite_tool_file_session.commit()
-
-    with patch("core.tools.tool_file_manager.storage") as storage:
-        storage.load_once.return_value = b"hello"
-        result = ToolFileManager().get_file_binary(tool_file.id)
-
-    assert result == (b"hello", "text/plain")
-    storage.load_once.assert_called_once_with("k1")
-
-
-def test_get_file_binary_by_message_file_id_when_messagefile_missing(
-    sqlite_tool_file_session: Session,
-) -> None:
-    assert ToolFileManager().get_file_binary_by_message_file_id(str(uuid4())) is None
-
-
-def test_get_file_binary_by_message_file_id_when_url_is_none(sqlite_tool_file_session: Session) -> None:
-    message_file = _message_file(url=None)
-    sqlite_tool_file_session.add(message_file)
-    sqlite_tool_file_session.commit()
-
-    assert ToolFileManager().get_file_binary_by_message_file_id(message_file.id) is None
-
-
-def test_get_file_binary_by_message_file_id_returns_bytes_when_found(
-    sqlite_tool_file_session: Session,
-) -> None:
-    tool_file = _tool_file(file_key="k2", mimetype="image/png", name="image.png")
-    message_file = _message_file(url=f"https://x/files/tools/{tool_file.id}.png")
-    sqlite_tool_file_session.add_all([tool_file, message_file])
-    sqlite_tool_file_session.commit()
-
-    with patch("core.tools.tool_file_manager.storage") as storage:
-        storage.load_once.return_value = b"img"
-        result = ToolFileManager().get_file_binary_by_message_file_id(message_file.id)
-
-    assert result == (b"img", "image/png")
-    storage.load_once.assert_called_once_with("k2")
-
-
-def test_get_file_generator_returns_none_when_toolfile_missing(sqlite_tool_file_session: Session) -> None:
+@pytest.mark.usefixtures("sqlite_tool_file_session")
+def test_get_file_generator_returns_none_when_toolfile_missing() -> None:
     stream, tool_file = ToolFileManager().get_file_generator_by_tool_file_id(str(uuid4()))
 
     assert stream is None
@@ -236,7 +172,7 @@ def test_get_file_generator_returns_stream_when_found(sqlite_tool_file_session: 
     sqlite_tool_file_session.add(tool_file)
     sqlite_tool_file_session.commit()
 
-    with patch("core.tools.tool_file_manager.storage") as storage:
+    with patch("adapters.files.tool_file_manager.storage") as storage:
         storage.load_stream.return_value = iter([b"a", b"b"])
         result_stream, result_file = ToolFileManager().get_file_generator_by_tool_file_id(tool_file.id)
 

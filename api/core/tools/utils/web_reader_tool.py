@@ -10,7 +10,7 @@ import cloudscraper
 from pydantic import BaseModel
 from readabilipy import simple_json_from_html_string
 
-from core.file import remote_fetcher
+from adapters.files import remote_fetcher
 from services.extraction.processor import SUPPORT_URL_CONTENT_TYPES, ExtractProcessor
 
 FULL_TEMPLATE = """

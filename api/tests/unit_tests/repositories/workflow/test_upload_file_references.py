@@ -5,9 +5,9 @@ import pytest
 from sqlalchemy import Select, Table, event
 from sqlalchemy.orm import ORMExecuteState, Session
 
-from core.workflow.file_reference import build_file_reference
 from models.tools import ToolFile
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from runtime_contracts.file_reference import build_file_reference
 from services.errors.file import UploadFileReferenceNotFoundError
 from tests.helpers.unit.model_factories import make_upload_file
 

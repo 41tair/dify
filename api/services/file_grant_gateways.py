@@ -12,12 +12,11 @@ import httpx
 import jwt
 from pydantic import ValidationError
 
-from core.file import remote_fetcher
+from adapters.files import remote_fetcher
+from adapters.files.tool_file_manager import ToolFileManager, resolve_extension
 from core.helper import ssrf_proxy
-from core.tools.tool_file_manager import ToolFileManager, resolve_extension
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import Storage
-from models.model import EndUser
 from services.entities.file_grant_entities import (
     FileContent,
     FileContentClaims,
@@ -32,7 +31,6 @@ from services.entities.file_grant_entities import (
 )
 from services.entities.upload_file import FileUploadActor
 from services.errors.file import FileTooLargeError
-from services.errors.file_grant import EndUserNotFoundError
 from services.file_service import FileService
 from services.file_upload_policy import file_size_limit
 
@@ -145,39 +143,22 @@ class FileGrantFileGateway:
     def __init__(
         self,
         *,
-        load_end_user: Callable[[FileGrantContext], EndUser | None],
-        subject_exists: Callable[[FileGrantContext], bool],
         file_service: FileService,
         tool_files: ToolFileManager,
         storage: Storage,
     ) -> None:
-        self._load_end_user = load_end_user
-        self._subject_exists = subject_exists
         self._file_service = file_service
         self._tool_files = tool_files
         self._storage = storage
 
-    def store_upload_stream(
-        self,
-        *,
-        context: FileGrantContext,
-        filename: str,
-        stream: IO[bytes],
-        mimetype: str,
-    ) -> StoredUpload:
-        if not self._subject_exists(context):
-            raise EndUserNotFoundError(context.end_user_id)
-        extension = os.path.splitext(filename)[1].lstrip(".").lower()
+    @staticmethod
+    def read_bounded(stream: IO[bytes], *, extension: str) -> bytes:
+        """Read a normalized extension's limit plus a sentinel byte. Oversized streams fail before storage."""
         limit = file_size_limit(extension=extension)
         content = stream.read(limit + 1)
         if len(content) > limit:
             raise FileTooLargeError(f"File size exceeded. The limit is {limit} bytes.")
-        return self.store_upload(
-            context=context,
-            filename=filename,
-            content=content,
-            mimetype=mimetype,
-        )
+        return content
 
     def store_upload(
         self,
@@ -186,16 +167,14 @@ class FileGrantFileGateway:
         filename: str,
         content: bytes,
         mimetype: str,
-        source_url: str = "",
+        source_url: str,
     ) -> StoredUpload:
-        end_user = self._load_end_user(context)
-        if end_user is None:
-            raise EndUserNotFoundError(context.end_user_id)
+        """Persist a revalidated owner's upload and return detached metadata after commit."""
         upload = self._file_service.upload_file(
             filename=filename,
             content=content,
             mimetype=mimetype,
-            actor=FileUploadActor(id=end_user.id, creator_role=CreatorUserRole.END_USER),
+            actor=FileUploadActor(id=context.end_user_id, creator_role=CreatorUserRole.END_USER),
             tenant_id=context.tenant_id,
             source_url=source_url,
         )
@@ -220,10 +199,7 @@ class FileGrantFileGateway:
         mimetype: str,
     ) -> StoredProducedFile:
         extension = resolve_extension(filename=filename, mimetype=mimetype).lstrip(".").lower()
-        limit = file_size_limit(extension=extension)
-        content = stream.read(limit + 1)
-        if len(content) > limit:
-            raise FileTooLargeError(f"File size exceeded. The limit is {limit} bytes.")
+        content = self.read_bounded(stream, extension=extension)
         stored = self._tool_files.create_file_by_raw(
             user_id=context.end_user_id,
             tenant_id=context.tenant_id,

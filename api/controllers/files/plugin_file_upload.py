@@ -26,8 +26,8 @@ from fields.file_fields import FileResponse
 from libs.exception import BaseHTTPException
 from libs.helper import dump_response
 from services.errors.file import FileTooLargeError as ServiceFileTooLargeError
+from services.errors.file import PluginFileUploadAccessDeniedError
 from services.errors.file import UnsupportedFileTypeError as ServiceUnsupportedFileTypeError
-from services.plugin_file_upload_service import PluginFileUploadAccessDeniedError
 
 
 class PluginUploadQuery(BaseModel):

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from core.app.file_access import FileAccessControllerProtocol
+from adapters.files.access import FileAccessControllerProtocol
 from graphon.file import File, FileBelongsTo, FileTransferMethod
 from models import MessageFile
 

@@ -12,6 +12,7 @@ from flask import Response, g
 from flask.testing import FlaskClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.signature import sign_tool_file, verify_tool_file_signature
 from controllers.console.human_input_v2 import form as controller
 from core.human_input import ButtonStyle
 from core.human_input_v2.resolved_form import (
@@ -22,7 +23,6 @@ from core.human_input_v2.resolved_form import (
     UserAction,
 )
 from core.human_input_v2.shared.values import ContactId, TenantId
-from core.tools.signature import sign_tool_file, verify_tool_file_signature
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input_v2.entities import Contact
 from dify_app import DifyApp
@@ -192,7 +192,7 @@ def test_reads_refresh_file_signatures_without_changing_the_snapshot(
 ) -> None:
     apply_config_overrides(monkeypatch, FILES_URL="https://files.example.com", FILES_ACCESS_TIMEOUT=300)
     file_id = str(uuid4())
-    monkeypatch.setattr("core.tools.signature.time.time", lambda: 1700000000)
+    monkeypatch.setattr("adapters.files.signature.time.time", lambda: 1700000000)
     old_url = sign_tool_file(file_id, ".pdf")
     content = f"[Report]({old_url}) {{{{#$output.note#}}}}"
     snapshot = console_form.form.resolved_form.model_copy(
@@ -211,7 +211,7 @@ def test_reads_refresh_file_signatures_without_changing_the_snapshot(
 
     urls: list[str] = []
     for now in (1700000400, 1700000500):
-        monkeypatch.setattr("core.tools.signature.time.time", lambda now=now: now)
+        monkeypatch.setattr("adapters.files.signature.time.time", lambda now=now: now)
         response = console_form.client.get(_PATH)
         assert response.status_code == 200
         assert response.json is not None

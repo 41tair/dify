@@ -9,8 +9,7 @@ import pytest
 from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
-from core.tools.signature import sign_upload_file_preview_url
-from core.workflow.file_reference import build_file_reference
+from adapters.files.signature import sign_upload_file_preview_url
 from enums.creator import CreatorUserRole
 from graphon.file import FILE_MODEL_IDENTITY, FileTransferMethod
 from graphon.file.helpers import get_signed_file_url
@@ -52,6 +51,7 @@ from models.model import (
     load_annotation_reply_config,
 )
 from models.workflow import Workflow, WorkflowType
+from runtime_contracts.file_reference import build_file_reference
 
 """Regression coverage for the ``@property``→session-parameter refactor on
 ``AppAnnotationHitHistory`` accessors.

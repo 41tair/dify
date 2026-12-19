@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import IO, Protocol
 
 from services.entities.file_grant_entities import (
@@ -26,6 +28,7 @@ from services.entities.file_grant_entities import (
 from services.errors.file_grant import (
     AppNotFoundError,
     EndUserNotFoundError,
+    FileGrantScopeDeniedError,
     GrantedFileNotFoundError,
     GrantTtlTooLongError,
     InvalidFileGrantError,
@@ -66,14 +69,9 @@ class FileGrantRepository(Protocol):
 
 
 class FileGrantFiles(Protocol):
-    def store_upload_stream(
-        self,
-        *,
-        context: FileGrantContext,
-        filename: str,
-        stream: IO[bytes],
-        mimetype: str,
-    ) -> StoredUpload: ...
+    def read_bounded(self, stream: IO[bytes], *, extension: str) -> bytes:
+        """Read at most the configured limit plus one byte, rejecting excess before any write."""
+        ...
 
     def store_upload(
         self,
@@ -82,7 +80,7 @@ class FileGrantFiles(Protocol):
         filename: str,
         content: bytes,
         mimetype: str,
-        source_url: str = "",
+        source_url: str,
     ) -> StoredUpload: ...
 
     def store_produced(
@@ -178,8 +176,19 @@ class FileGrantService:
             optional_files=tuple(self._with_access(file) if file is not None else None for file in optional_files),
         )
 
-    def decode_grant(self, token: str) -> FileGrantClaims | None:
-        return self._tokens.decode_grant(token)
+    def authorize(self, token: str, *, scope: FileGrantScope) -> FileGrantContext:
+        """Admit a Bearer token before body parsing. Invalid tokens and missing scopes fail distinctly."""
+        claims = self._tokens.decode_grant(token)
+        if claims is None:
+            raise InvalidFileGrantError()
+        if scope not in claims.scopes:
+            raise FileGrantScopeDeniedError()
+        return FileGrantContext(tenant_id=claims.tenant_id, app_id=claims.app_id, end_user_id=claims.sub)
+
+    def _require_subject(self, context: FileGrantContext) -> None:
+        """Reject a missing or foreign AppDeploy user in a short read before continuing."""
+        if not self._repository.subject_exists(context):
+            raise EndUserNotFoundError(context.end_user_id)
 
     def store_upload(
         self,
@@ -189,26 +198,36 @@ class FileGrantService:
         stream: IO[bytes],
         mimetype: str,
     ) -> StoredUpload:
-        return self._files.store_upload_stream(
-            context=context,
-            filename=filename,
-            stream=stream,
-            mimetype=mimetype,
-        )
+        """Check the admitted owner before reading, then store and sign only a bounded upload."""
+        self._require_subject(context)
+        extension = os.path.splitext(filename)[1].lstrip(".").lower()
+        content = self._files.read_bounded(stream, extension=extension)
+        return self._store_and_sign(context, filename=filename, content=content, mimetype=mimetype, source_url="")
 
     def store_remote_upload(self, *, context: FileGrantContext, url: str) -> StoredUpload:
-        if not self._repository.subject_exists(context):
-            raise EndUserNotFoundError(context.end_user_id)
+        """Check the owner before fetching. Unavailable or oversized downloads leave no upload."""
+        self._require_subject(context)
         remote_file = self._remote_files.fetch(url)
         if remote_file is None:
             raise RemoteFileUnavailableError(url)
-        return self._files.store_upload(
-            context=context,
+        return self._store_and_sign(
+            context,
             filename=remote_file.filename,
             content=remote_file.content,
             mimetype=remote_file.mimetype,
             source_url=url,
         )
+
+    def _store_and_sign(
+        self, context: FileGrantContext, *, filename: str, content: bytes, mimetype: str, source_url: str
+    ) -> StoredUpload:
+        """Recheck ownership after I/O. Keep the original URL in storage and sign only the committed ID."""
+        self._require_subject(context)
+        stored = self._files.store_upload(
+            context=context, filename=filename, content=content, mimetype=mimetype, source_url=source_url
+        )
+        external_url, _ = self._tokens.issue_content_urls(file_id=stored.id, kind=FileKind.UPLOAD)
+        return replace(stored, source_url=external_url)
 
     def store_produced(
         self,
@@ -218,8 +237,7 @@ class FileGrantService:
         stream: IO[bytes],
         mimetype: str,
     ) -> tuple[StoredProducedFile, ResolvedFileAccess]:
-        if not self._repository.subject_exists(context):
-            raise EndUserNotFoundError(context.end_user_id)
+        self._require_subject(context)
         stored = self._files.store_produced(
             context=context,
             filename=filename,
@@ -236,8 +254,7 @@ class FileGrantService:
         refs: Sequence[FileRef],
     ) -> list[ResolvedFile | None]:
         self._validate_ref_count(refs)
-        if not self._repository.subject_exists(context):
-            raise EndUserNotFoundError(context.end_user_id)
+        self._require_subject(context)
         return self._repository.resolve_owned_files(context=context, refs=refs)
 
     def resolve_file_access(
@@ -259,9 +276,6 @@ class FileGrantService:
             return None
         record = self._repository.get_content_record(file_id=requested_file_id, kind=claims.kind)
         return self._files.open_content(record) if record is not None else None
-
-    def content_urls(self, *, file_id: str, kind: FileKind) -> tuple[str, str]:
-        return self._tokens.issue_content_urls(file_id=file_id, kind=kind)
 
     def _with_access(self, file: ResolvedFile) -> ResolvedFileAccess:
         external_url, internal_url = self._tokens.issue_content_urls(file_id=file.id, kind=file.kind)
@@ -293,22 +307,3 @@ class FileGrantService:
     def _validate_ref_count(refs: Sequence[FileRef]) -> None:
         if len(refs) > MAX_FILE_GRANT_REFS:
             raise TooManyFileRefsError(f"A file grant request may contain at most {MAX_FILE_GRANT_REFS} references.")
-
-
-__all__ = [
-    "MAX_FILE_GRANT_REFS",
-    "MAX_RUN_GRANT_TTL_SECONDS",
-    "MAX_SESSION_GRANT_TTL_SECONDS",
-    "MAX_WORKFLOW_EXECUTION_SECONDS",
-    "RUN_GRANT_EXPIRY_GRACE_SECONDS",
-    "AppNotFoundError",
-    "EndUserNotFoundError",
-    "FileGrantService",
-    "GrantTtlTooLongError",
-    "GrantedFileNotFoundError",
-    "InvalidFileGrantError",
-    "InvalidGrantRequestError",
-    "InvalidSubjectError",
-    "RemoteFileUnavailableError",
-    "TooManyFileRefsError",
-]

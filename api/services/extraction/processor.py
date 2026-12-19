@@ -4,8 +4,8 @@ from pathlib import Path
 from typing import Literal, Protocol, overload
 from urllib.parse import unquote, urlsplit
 
+from adapters.files import remote_fetcher
 from configs import dify_config
-from core.file import remote_fetcher
 from core.rag.extractor.csv_extractor import CSVExtractor
 from core.rag.extractor.excel_extractor import ExcelExtractor
 from core.rag.extractor.extractor_base import BaseExtractor

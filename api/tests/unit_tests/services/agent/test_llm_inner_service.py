@@ -13,6 +13,7 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from constants import IMAGE_EXTENSIONS
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from core.entities.provider_entities import (
@@ -115,10 +116,10 @@ def test_managed_media_resolution_uses_authorized_records_and_preserves_wire_req
 ) -> None:
     from datetime import datetime
 
-    from core.workflow.file_reference import build_file_reference
     from extensions.storage.storage_type import StorageType
     from models import ToolFile, UploadFile
     from models.enums import CreatorUserRole
+    from runtime_contracts.file_reference import build_file_reference
 
     config_overrides(MULTIMODAL_SEND_FORMAT="url", FILES_URL="https://files.example.com")
     request = _request()
@@ -204,10 +205,10 @@ def test_datasource_media_uses_upload_file_preview_and_storage(
     """Given an authorized datasource file, rendering uses its signed UploadFile preview or stored bytes."""
     import base64
 
-    from core.workflow.file_reference import build_file_reference
     from extensions.ext_storage import storage
     from extensions.storage.opendal_storage import OpenDALStorage
     from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+    from runtime_contracts.file_reference import build_file_reference
     from services.upload_file_delivery_service import UploadFileDeliveryService
     from tests.helpers.unit.model_factories import make_upload_file
 
@@ -250,6 +251,7 @@ def test_datasource_media_uses_upload_file_preview_and_storage(
         assert parsed.path == f"/files/{record.id}/file-preview"
         query = parse_qs(parsed.query)
         delivery = UploadFileDeliveryService(
+            image_extensions=IMAGE_EXTENSIONS,
             files=UploadFileDeliveryQueryRepository(session_factory=sqlite_session_factory),
             storage=storage,
             access=account_application_services.external_agents.test_file_access,
@@ -281,8 +283,8 @@ def test_managed_non_image_media_reaches_model_with_its_original_modality(
     mime_type: str,
     media_format: str,
 ) -> None:
-    from core.workflow.file_reference import build_file_reference
     from models import ToolFile
+    from runtime_contracts.file_reference import build_file_reference
 
     config_overrides(MULTIMODAL_SEND_FORMAT="url", FILES_URL="https://files.example.com")
     request = _request()
@@ -331,9 +333,9 @@ def test_managed_media_resolution_rechecks_scope(
     media_gateway: tuple[AgentLLMInnerService, MagicMock],
     failure: str,
 ) -> None:
-    from core.app.file_access import get_current_file_access_scope
-    from core.workflow.file_reference import build_file_reference
+    from context.file_access import get_current_file_access_scope
     from models import ToolFile
+    from runtime_contracts.file_reference import build_file_reference
 
     config_overrides(MULTIMODAL_SEND_FORMAT="url")
     request = _request()
@@ -421,8 +423,8 @@ def test_managed_media_rejects_authoritative_mime_conflicts(
     media_gateway: tuple[AgentLLMInnerService, MagicMock],
     authoritative_mime: str,
 ) -> None:
-    from core.workflow.file_reference import build_file_reference
     from models import ToolFile
+    from runtime_contracts.file_reference import build_file_reference
 
     request = _request()
     _persist_app(sqlite_session, request=request)

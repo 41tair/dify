@@ -25,7 +25,6 @@ from core.app.entities.app_invoke_entities import (
     ModelConfigWithCredentialsEntity,
 )
 from core.app.entities.queue_entities import AppQueueEvent
-from core.workflow.file_reference import build_file_reference
 from graphon.file import File, FileTransferMethod, FileType
 from models.account import Account
 from models.model import App, AppMode, Conversation, Message, MessageFile, UploadFile
@@ -33,6 +32,7 @@ from repositories.file.upload_file_repository import (
     UploadFileRepository,
     lock_and_validate_owned_upload_files_in_session,
 )
+from runtime_contracts.file_reference import build_file_reference
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_adapters import build_upload_file_reclaimer

@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
-from core.app.file_access import FileAccessScope
+from context.file_access import FileAccessScope
 from enums import DeploymentEdition
 from models.account import TenantAccountJoin
 from models.agent import (

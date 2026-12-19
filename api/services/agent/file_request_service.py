@@ -12,8 +12,8 @@ from services.errors.agent_inner import (
 )
 
 if TYPE_CHECKING:
+    from services.entities.file_delivery import PluginUploadUserFrom
     from services.file_request_service import DownloadFileRequestResult
-    from services.plugin_file_upload_service import PluginUploadUserFrom
 
 
 class _SignUpload(Protocol):

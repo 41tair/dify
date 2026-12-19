@@ -3,8 +3,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from context.file_access import FileAccessScope
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.app.file_access import FileAccessScope
 from services.file_request_service import FileRequestService
 
 

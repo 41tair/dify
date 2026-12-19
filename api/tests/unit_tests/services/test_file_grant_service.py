@@ -1,8 +1,15 @@
 from io import BytesIO
+from typing import override
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.application_services.files import build_file_grant_service
+from models.enums import EndUserType
+from models.model import EndUser, UploadFile
+from repositories.file.file_grant_repository import FileGrantRepository
 from services.entities.file_grant_entities import (
     FileGrantContext,
     FileGrantLimits,
@@ -13,6 +20,7 @@ from services.entities.file_grant_entities import (
     ResolvedFile,
 )
 from services.errors.file_grant import EndUserNotFoundError, GrantTtlTooLongError
+from services.file_adapters import build_file_service
 from services.file_grant_service import MAX_SESSION_GRANT_TTL_SECONDS, FileGrantService
 
 
@@ -145,3 +153,41 @@ def test_resolve_rejects_a_deleted_subject_before_querying_files() -> None:
         )
 
     repository.resolve_owned_files.assert_not_called()
+
+
+def test_upload_rechecks_owner_after_body_read(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """Deleting the owner during the read must prevent upload and signing."""
+    sessions = sqlite_session_factory
+    with sessions.begin() as session:
+        owner = EndUser(
+            tenant_id="tenant",
+            app_id="app",
+            type=EndUserType.APP_DEPLOY,
+            _is_anonymous=True,
+            session_id="session",
+            external_user_id="external",
+        )
+        session.add(owner)
+        session.flush()
+        context = FileGrantContext("tenant", "app", owner.id)
+
+    class DisappearingOwnerStream(BytesIO):
+        @override
+        def read(self, size: int | None = -1, /) -> bytes:
+            with sessions.begin() as session:
+                row = session.get(EndUser, context.end_user_id)
+                assert row is not None
+                session.delete(row)
+            return super().read(size)
+
+    service = build_file_grant_service(
+        database_client=sessions,
+        repository=FileGrantRepository(session_factory=sessions),
+        files=build_file_service(session_factory=sessions),
+    )
+    with pytest.raises(EndUserNotFoundError):
+        service.store_upload(
+            context=context, filename="report.pdf", stream=DisappearingOwnerStream(b"pdf"), mimetype="application/pdf"
+        )
+    with sessions() as session:
+        assert session.scalar(select(UploadFile.id).where(UploadFile.created_by == context.end_user_id)) is None

@@ -16,13 +16,12 @@ from pydantic import JsonValue
 from sqlalchemy import Connection, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from adapters.files.signature import sign_tool_file, sign_upload_file_preview_url, verify_tool_file_signature
+from context.file_access import FileAccessScope, bind_file_access_scope
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.app.file_access import FileAccessScope, bind_file_access_scope
 from core.helper import encrypter, http_client_pooling
 from core.human_input import ButtonStyle
 from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, UserAction
-from core.tools.signature import sign_tool_file, sign_upload_file_preview_url, verify_tool_file_signature
-from core.workflow.file_reference import build_file_reference, resolve_file_record_id
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from extensions.storage.storage_type import StorageType
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
@@ -40,6 +39,7 @@ from repositories.human_input_v2.delivery_repository import (
     SubmissionAuthType,
 )
 from repositories.sqlalchemy_execution_extra_content_repository import SQLAlchemyExecutionExtraContentRepository
+from runtime_contracts.file_reference import build_file_reference, resolve_file_record_id
 from services.entities.message_entities import MessageFileReference, MessageInputValue
 from services.message_query_adapters import ExecutionExtraContentReader, MessageFileResolver
 from tests.e2e_tests.containers.helpers.execution_extra_content import create_human_input_message_fixture
@@ -329,7 +329,7 @@ def test_answer_signing_preserves_legacy_url_shapes(shape: str, kind: str, monke
     path = f"/files/tools/{file_id}.pdf" if kind == "tool" else f"/files/{file_id}/{kind}"
     sign_file = sign_upload_file_preview_url if kind == "image-preview" else sign_tool_file
     with monkeypatch.context() as clock:
-        clock.setattr("core.tools.signature.time.time", lambda: 1)
+        clock.setattr("adapters.files.signature.time.time", lambda: 1)
         old_query = urlsplit(sign_file(file_id, ".pdf")).query
     original = f"http://internal.example{path}?{old_query}&as_attachment=true"
     result = MessageFileResolver().resolve(tenant_id=str(uuid4()), inputs={}, answer=shape.format(original), files=[])

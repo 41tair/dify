@@ -8,10 +8,10 @@ from collections.abc import Mapping, Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.app.file_access import FileAccessControllerProtocol
-from core.workflow.file_reference import build_file_reference, parse_file_reference
+from adapters.files.access import FileAccessControllerProtocol
 from graphon.file import File, FileTransferMethod
 from models import ToolFile, UploadFile
+from runtime_contracts.file_reference import build_file_reference, parse_file_reference
 
 
 class StorageKeyLoader:

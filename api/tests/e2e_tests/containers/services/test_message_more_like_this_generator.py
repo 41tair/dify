@@ -29,7 +29,6 @@ from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration
 from core.plugin.impl import base as plugin_base
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from core.plugin.plugin_service import PluginService
-from core.workflow.file_reference import resolve_file_record_id
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
@@ -57,6 +56,7 @@ from models.model import (
 )
 from models.provider import Provider
 from models.tools import ToolFile
+from runtime_contracts.file_reference import resolve_file_record_id
 from tests.e2e_tests.containers.controllers.console.helpers import (
     authenticate_console_client,
     create_console_account_and_tenant,

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, cast, override
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.app.file_access import DatabaseFileAccessController
+from adapters.files.access import DatabaseFileAccessController
 from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import (
     ParentTraceContext,
@@ -25,7 +25,6 @@ from core.tools.entities.tool_entities import (
     ToolProviderType,
 )
 from core.tools.errors import ToolInvokeError
-from core.workflow.file_reference import resolve_file_record_id
 from factories.file_factory import build_from_mapping
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod
@@ -34,6 +33,7 @@ from models import Account, Tenant
 from models.model import App, EndUser
 from models.utils.file_input_compat import build_file_from_stored_mapping
 from models.workflow import Workflow
+from runtime_contracts.file_reference import resolve_file_record_id
 from services.workflow_execution_identity import build_workflow_execution_identity
 
 if TYPE_CHECKING:

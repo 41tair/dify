@@ -38,7 +38,6 @@ from core.datasource.entities.datasource_entities import (
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.entities.knowledge_entities import PipelineDataset, PipelineDocument
 from core.rag.index_processor.constant.index_type import IndexStructureType
-from core.workflow.file_reference import resolve_local_file_record_id
 from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
 from extensions.ext_database import db
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
@@ -49,6 +48,7 @@ from models import Account, EndUser, Workflow, WorkflowNodeExecutionTriggeredFro
 from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline, build_built_in_field_values
 from models.enums import DataSourceType, DocumentCreatedFrom, WorkflowRunTriggeredFrom
 from models.model import AppMode
+from runtime_contracts.file_reference import resolve_local_file_record_id
 from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
 from services.file_service import FileService
 from services.knowledge.documents.creation import check_document_creation_limits

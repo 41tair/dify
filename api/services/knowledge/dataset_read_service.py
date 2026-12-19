@@ -9,9 +9,9 @@ from typing import Any, cast
 
 from sqlalchemy.orm import Session
 
+from adapters.files.signature import sign_upload_file_preview_url
 from core.rag.index_processor.constant.built_in_field import BuiltInField, MetadataDataSource
 from core.rag.index_processor.constant.query_type import QueryType
-from core.tools.signature import sign_upload_file_preview_url
 from models.dataset import Dataset, DatasetQuery, DocMetadataDetailItem, Document
 from repositories.knowledge.dataset_read_repository import (
     DatasetDetailPrefetch,

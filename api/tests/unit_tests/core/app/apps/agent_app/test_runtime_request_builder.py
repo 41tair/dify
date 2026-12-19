@@ -48,7 +48,6 @@ from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, Us
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
-from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent_v2.dify_tools_builder import (
     WorkflowAgentDifyToolLayersBuilder,
     WorkflowAgentDifyToolsBuilder,
@@ -65,6 +64,7 @@ from models.agent_config_entities import (
     AgentSoulDifyToolConfig,
     AppVariableConfig,
 )
+from runtime_contracts.file_reference import build_file_reference
 from services.agent.knowledge_runtime_config import KnowledgeModelFactoryProvider
 from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill, make_test_agent
 from tests.helpers.unit.config_override import apply_config_overrides

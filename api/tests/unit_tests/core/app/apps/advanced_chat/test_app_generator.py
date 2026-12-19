@@ -25,6 +25,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import core.app.apps.advanced_chat.app_generator as app_generator_module
 import core.workflow.nodes.human_input.entities  # noqa: F401
+from adapters.files.access import DatabaseFileAccessController
+from adapters.files.file_runtime import DifyWorkflowFileRuntime
 from constants import UUID_NIL
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat import app_generator as adv_app_gen_module
@@ -45,14 +47,11 @@ from core.app.entities.app_invoke_entities import (
     WorkflowAppGenerateEntity,
 )
 from core.app.entities.queue_entities import QueueErrorEvent
-from core.app.file_access import DatabaseFileAccessController
 from core.app.task_pipeline import message_cycle_manager
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
-from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
 from core.human_input_v2.resolved_form import ResolvedForm
 from core.human_input_v2.shared.values import RecipientId, TenantId
 from core.workflow import node_factory as node_factory_module
-from core.workflow.file_reference import build_file_reference
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.system_variables import build_system_variables
 from graphon.engine import Engine as _pause_resume_Engine
@@ -90,6 +89,7 @@ from models.workflow import Workflow as _pause_resume_Workflow
 from models.workflow import WorkflowType
 from repositories.human_input_v2.form_repository import Form, FormCreateParams
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
+from runtime_contracts.file_reference import build_file_reference
 from services.errors.conversation import ConversationNotExistsError
 from services.file_service import UploadFileCreator
 from services.human_input_v2.submission_service import HumanInputSubmissionService

@@ -6,8 +6,8 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
-from core.tools.signature import sign_tool_file, sign_upload_file_preview_url
+from adapters.files.file_runtime import create_dify_workflow_file_runtime
+from adapters.files.signature import sign_tool_file, sign_upload_file_preview_url
 from factories.file_url_factory import re_sign_file_urls
 
 
@@ -27,7 +27,7 @@ def test_refresh_expired_preview_urls_preserves_target_and_download_options(
     kind: str, base_url: str, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
 ) -> None:
     config_overrides(FILES_URL=base_url, FILES_ACCESS_TIMEOUT=120)
-    monkeypatch.setattr("core.tools.signature.time.time", lambda: 1700000000)
+    monkeypatch.setattr("adapters.files.signature.time.time", lambda: 1700000000)
     runtime = create_dify_workflow_file_runtime()
     file_id = "b4c3d2e1-0000-4000-8000-123456789abc"
     match kind:
@@ -43,7 +43,7 @@ def test_refresh_expired_preview_urls_preserves_target_and_download_options(
     original = urlparse(url)
     old_query = parse_qs(original.query)
     preview_kind: Literal["image", "file"] = "image" if kind == "image" else "file"
-    monkeypatch.setattr("core.tools.signature.time.time", lambda: 1700000200)
+    monkeypatch.setattr("adapters.files.signature.time.time", lambda: 1700000200)
     assert not runtime.verify_preview_signature(
         preview_kind=preview_kind,
         file_id=file_id,
@@ -67,7 +67,7 @@ def test_refresh_expired_preview_urls_preserves_target_and_download_options(
     assert query["timestamp"] == ["1700000200"]
     assert query["nonce"] != old_query["nonce"]
     for now, expected_valid in ((1700000200, True), (1700000320, True), (1700000321, False)):
-        monkeypatch.setattr("core.tools.signature.time.time", lambda now=now: now)
+        monkeypatch.setattr("adapters.files.signature.time.time", lambda now=now: now)
         assert (
             runtime.verify_preview_signature(
                 preview_kind=preview_kind,
@@ -169,7 +169,7 @@ def test_refresh_does_not_renew_links_signed_with_a_previous_key(
 def test_message_refresh_retains_external_host_and_legacy_preview_conversion(
     kind: str, extension: str, expected_path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("core.tools.signature.time.time", lambda: 1700000000)
+    monkeypatch.setattr("adapters.files.signature.time.time", lambda: 1700000000)
     match kind:
         case "upload":
             old_url = create_dify_workflow_file_runtime().resolve_upload_file_url(
@@ -180,7 +180,7 @@ def test_message_refresh_retains_external_host_and_legacy_preview_conversion(
         case _:
             old_url = sign_tool_file("file-1", extension, for_external=False)
     old_url += "&as_attachment=true"
-    monkeypatch.setattr("core.tools.signature.time.time", lambda: 1700000400)
+    monkeypatch.setattr("adapters.files.signature.time.time", lambda: 1700000400)
 
     content = re_sign_file_urls(f"[Report]({old_url})")
 

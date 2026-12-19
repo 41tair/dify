@@ -913,7 +913,7 @@ def test_credential_test_normalizes_unknown_root_boundary_failures(monkeypatch: 
 
 def test_directory_fixture_preserves_full_traversal_and_minimal_projection(mocker: MockerFixture) -> None:
     mocker.patch(
-        "core.file.remote_fetcher.make_request",
+        "adapters.files.remote_fetcher.make_request",
         return_value=httpx.Response(
             200,
             headers={"Content-Type": "image/png"},

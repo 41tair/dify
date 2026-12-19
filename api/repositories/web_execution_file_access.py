@@ -5,12 +5,12 @@ from collections.abc import Mapping
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from core.workflow.file_reference import resolve_file_record_id
 from graphon.file import File, FileTransferMethod
 from models.enums import CreatorUserRole
 from models.model import EndUser, UploadFile
 from models.tools import ToolFile
 from repositories.entities.web_execution import WebExecutionResourcesChangedError
+from runtime_contracts.file_reference import resolve_file_record_id
 
 
 def execution_file_references(value: object) -> tuple[frozenset[str], frozenset[str]]:

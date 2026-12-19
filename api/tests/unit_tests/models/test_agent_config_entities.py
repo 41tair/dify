@@ -1,7 +1,6 @@
 import pytest
 from pydantic import ValidationError
 
-from core.workflow.file_reference import build_file_reference
 from models.agent_config_entities import (
     AgentKnowledgeSpaceConfig,
     AgentSoulAppFeaturesConfig,
@@ -16,6 +15,7 @@ from models.agent_config_entities import (
     WorkflowNodeJobConfig,
     effective_declared_outputs,
 )
+from runtime_contracts.file_reference import build_file_reference
 
 
 def _dify_tool_config(**overrides: object) -> dict[str, object]:

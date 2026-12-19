@@ -16,8 +16,8 @@ from adapters.external_agents.workflow_node import (
     workflow_scope,
 )
 from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
+from context.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
-from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from graphon.enums import ErrorStrategy, WorkflowNodeExecutionStatus
 from graphon.file import File
 from graphon.file.enums import FileTransferMethod

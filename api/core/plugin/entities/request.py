@@ -19,7 +19,6 @@ from core.datasource.entities.datasource_entities import (
 from core.entities.embedding_type import EmbeddingInputType
 from core.entities.provider_entities import BasicProviderConfig
 from core.plugin.utils.http_parser import deserialize_response
-from core.workflow.file_reference import is_canonical_file_reference
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     PromptMessage,
@@ -37,6 +36,7 @@ from graphon.nodes.parameter_extractor.entities import (
 from graphon.nodes.question_classifier.entities import (
     ClassConfig,
 )
+from runtime_contracts.file_reference import is_canonical_file_reference
 
 
 class InvokeCredentials(BaseModel):

@@ -14,9 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from werkzeug.http import parse_options_header
 
+from adapters.files import remote_fetcher
 from configs import dify_config
 from core.entities.knowledge_entities import PreviewDetail
-from core.file import remote_fetcher
 from core.rag.index_processor.constant.doc_type import DocType
 from core.rag.models.document import AttachmentDocument, Document
 from core.rag.splitter.fixed_text_splitter import (

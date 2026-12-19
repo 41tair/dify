@@ -7,8 +7,8 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
-from core.app.file_access import DatabaseFileAccessController
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.repositories.human_input_repository import (
     HumanInputFormRecord,

@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
+from context.file_access import get_current_file_access_scope
 from core.app.app_config.entities import EasyUIBasedAppConfig, EasyUIBasedAppModelConfigFrom
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.base_app_queue_manager import AppQueueManager
@@ -29,10 +30,8 @@ from core.app.entities.task_entities import (
     CompletionAppStreamResponse,
     StreamTopicEvent,
 )
-from core.app.file_access import get_current_file_access_scope
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
-from core.workflow.file_reference import resolve_file_record_id
 from enums.creator import CreatorUserRole
 from extensions.application_services.end_user_connections import initialize_conversation_connections
 from extensions.ext_database import db
@@ -46,6 +45,7 @@ from models.model import App, AppMode, AppModelConfig, Conversation, EndUser, Me
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_access
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.web_execution_file_access import execution_file_references, require_execution_file_ownership
+from runtime_contracts.file_reference import resolve_file_record_id
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.message import MessageNotExistsError

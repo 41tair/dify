@@ -12,7 +12,7 @@ from typing import Any, override
 from sqlalchemy import ColumnElement, delete, func, orm, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.file_access import FileAccessControllerProtocol
+from adapters.files.access import FileAccessControllerProtocol
 from core.helper import encrypter
 from core.workflow.environment_variables import load_environment_variables
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, environment_variable_value_type

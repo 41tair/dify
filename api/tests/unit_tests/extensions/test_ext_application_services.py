@@ -21,7 +21,6 @@ from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.llm_generator.prompts import CONVERSATION_TITLE_PROMPT
 from core.model_context import get_credit_usage_metadata, use_credit_usage_metadata
 from core.plugin.impl import base as plugin_http
-from core.tools.tool_file_manager import ToolFileManager
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from enums import DeploymentEdition, WebAppAccessMode
 from extensions import ext_application_services
@@ -691,7 +690,7 @@ def test_build_application_services_wires_tool_file_downloads(
     )
 
     assert isinstance(services.tool_file_downloads, ToolFileDownloadService)
-    assert isinstance(services.tool_file_downloads._tool_files, ToolFileManager)
+    assert services.tool_file_downloads._files is services.file_grants._repository
 
 
 def test_build_application_services_wires_upload_file_delivery(

@@ -3,7 +3,6 @@
 import json
 import logging
 import secrets
-import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -23,7 +22,6 @@ from core.db.session_factory import get_session_maker
 from core.plugin.impl.trigger import PluginTriggerClient
 from core.plugin.plugin_service import PluginService
 from core.schemas.schema_manager import SchemaManager
-from core.tools.tool_file_manager import ToolFileManager
 from core.tools.tool_manager import ToolManager
 from enums import DeploymentEdition, WebAppAccessMode
 from extensions.application_services.account import AccountServices, build_account_services
@@ -65,6 +63,12 @@ from extensions.application_services.end_user_connections import (
     build_end_user_connections,
 )
 from extensions.application_services.external_agents import ExternalAgentServices, build_external_agent_services
+from extensions.application_services.files import (
+    build_file_grant_service,
+    build_plugin_file_uploads,
+    build_tool_file_downloads,
+    build_upload_file_delivery,
+)
 from extensions.application_services.installed_app import InstalledAppServices, build_installed_app_services
 from extensions.application_services.knowledge import (
     KnowledgeServices,
@@ -122,8 +126,6 @@ from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.explore_banner_query_repository import ExploreBannerQueryRepository
 from repositories.file.file_grant_repository import FileGrantRepository
-from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
-from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
 from repositories.installation_state_repository import InstallationStateRepository
 from repositories.log_export_email_repository import LogExportEmailRepository
@@ -224,14 +226,12 @@ from services.end_user_connections.selections import ConnectionSelectionService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.enterprise.rbac_service import RBACService
 from services.entities.conversation_entities import ConsoleConversationLogFilters
-from services.entities.file_grant_entities import FileGrantLimits
 from services.errors.enterprise import EnterpriseServiceError
 from services.explore_banner_query_service import ExploreBannerQueryService
 from services.feature_query_service import FeatureQueryService
 from services.feature_service import FeatureService
 from services.feature_service_gateway import FeatureServiceGateway
 from services.file_adapters import build_file_service
-from services.file_grant_gateways import FileGrantFileGateway, FileGrantRemoteFileGateway, FileGrantTokenGateway
 from services.file_grant_service import FileGrantService
 from services.file_service import FileService
 from services.file_transfer import (
@@ -285,7 +285,6 @@ from services.personal_access_token_service import PersonalAccessTokenService
 from services.plugin.app_invocation import PluginAppInvocationService
 from services.plugin.node_invocation import PluginNodeInvocationService
 from services.plugin.tool_invocation import PluginToolInvocationService
-from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
 from services.plugin_file_upload_service import PluginFileUploadService
 from services.recommended_app_catalog_gateway import (
     BuiltinRecommendedAppCatalogGateway,
@@ -611,37 +610,6 @@ def _build_file_transfer_service(*, database_client: sessionmaker[Session]) -> F
         ),
         now=naive_utc_now,
         new_token=lambda: secrets.token_urlsafe(_TRANSFER_TOKEN_BYTES),
-    )
-
-
-def _build_file_grant_service(*, repository: FileGrantRepository, files: FileService) -> FileGrantService:
-    """Wire the file grant service to the shared file metadata repository."""
-    return FileGrantService(
-        repository=repository,
-        files=FileGrantFileGateway(
-            load_end_user=repository.get_end_user,
-            subject_exists=repository.subject_exists,
-            file_service=files,
-            tool_files=ToolFileManager(),
-            storage=storage,
-        ),
-        remote_files=FileGrantRemoteFileGateway(),
-        tokens=FileGrantTokenGateway(
-            secret_key=dify_config.SECRET_KEY,
-            external_files_url=dify_config.FILES_URL,
-            internal_files_url=dify_config.INTERNAL_FILES_URL or dify_config.FILES_URL,
-            content_token_ttl_seconds=dify_config.FILES_ACCESS_TIMEOUT,
-            now=lambda: int(time.time()),
-        ),
-        limits=FileGrantLimits(
-            file_size_limit=dify_config.UPLOAD_FILE_SIZE_LIMIT,
-            image_file_size_limit=dify_config.UPLOAD_IMAGE_FILE_SIZE_LIMIT,
-            audio_file_size_limit=dify_config.UPLOAD_AUDIO_FILE_SIZE_LIMIT,
-            video_file_size_limit=dify_config.UPLOAD_VIDEO_FILE_SIZE_LIMIT,
-            workflow_file_upload_limit=dify_config.WORKFLOW_FILE_UPLOAD_LIMIT,
-            batch_count_limit=dify_config.UPLOAD_FILE_BATCH_LIMIT,
-        ),
-        now=lambda: int(time.time()),
     )
 
 
@@ -1207,7 +1175,9 @@ def build_application_services(
             features=feature_gateway,
             app_dsl_version=CURRENT_APP_DSL_VERSION,
         ),
-        file_grants=_build_file_grant_service(repository=file_grant_repository, files=file_service),
+        file_grants=build_file_grant_service(
+            database_client=database_client, repository=file_grant_repository, files=file_service
+        ),
         files=file_service,
         human_input_file_uploads=HumanInputFileUploadService(
             uploads=SQLAlchemyHumanInputFileUploadRepository(session_factory=database_client),
@@ -1239,16 +1209,9 @@ def build_application_services(
             queries=suggested_questions,
             generator=SuggestedQuestionsGenerator(trace_scopes=tracing.scopes),
         ),
-        plugin_file_uploads=PluginFileUploadService(
-            owners=SQLAlchemyPluginFileUploadOwnerRepository(session_factory=database_client),
-            files=ToolFilePluginUploadGateway(tool_files=ToolFileManager()),
-        ),
-        tool_file_downloads=ToolFileDownloadService(tool_files=ToolFileManager()),
-        upload_file_delivery=UploadFileDeliveryService(
-            files=UploadFileDeliveryQueryRepository(session_factory=database_client),
-            storage=storage,
-            access=external_agents.test_file_access,
-        ),
+        plugin_file_uploads=build_plugin_file_uploads(database_client),
+        tool_file_downloads=build_tool_file_downloads(file_grant_repository),
+        upload_file_delivery=build_upload_file_delivery(database_client, access=external_agents.test_file_access),
         oauth_server=oauth_server,
         oauth_device=_build_oauth_device_service(
             database_client=database_client,

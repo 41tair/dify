@@ -36,15 +36,26 @@ def _secret_key() -> bytes:
     return dify_config.SECRET_KEY.encode()
 
 
-def sign_tool_file_uri(tool_file_id: str, extension: str) -> str:
-    """Sign a ToolFile path without selecting a network origin."""
+def encode_signature(payload: str) -> str:
+    """Encode a canonical file payload with the configured key, retaining URL-safe padding."""
+    digest = hmac.new(_secret_key(), payload.encode(), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest).decode()
+
+
+def sign_preview_query(payload: str) -> dict[str, str]:
+    """Given a preview purpose and ID, return fresh signed fields without selecting a URL origin."""
     timestamp = str(int(time.time()))
     nonce = os.urandom(16).hex()
-    data_to_sign = f"file-preview|{tool_file_id}|{timestamp}|{nonce}"
-    sign = hmac.new(_secret_key(), data_to_sign.encode(), hashlib.sha256).digest()
-    encoded_sign = base64.urlsafe_b64encode(sign).decode()
+    return {"timestamp": timestamp, "nonce": nonce, "sign": encode_signature(f"{payload}|{timestamp}|{nonce}")}
 
-    return f"/files/tools/{tool_file_id}{extension}?timestamp={timestamp}&nonce={nonce}&sign={encoded_sign}"
+
+def sign_tool_file_uri(tool_file_id: str, extension: str) -> str:
+    """Sign a ToolFile path without selecting a network origin or escaping its historical padding."""
+    query = sign_preview_query(f"file-preview|{tool_file_id}")
+    return (
+        f"/files/tools/{tool_file_id}{extension}"
+        f"?timestamp={query['timestamp']}&nonce={query['nonce']}&sign={query['sign']}"
+    )
 
 
 def sign_tool_file(tool_file_id: str, extension: str, for_external: bool = True) -> str:
@@ -64,29 +75,21 @@ def sign_upload_file_preview_url(upload_file_id: str, extension: str) -> str:
     base_url = dify_config.FILES_URL
     file_preview_url = f"{base_url}/files/{upload_file_id}/image-preview"
 
-    timestamp = str(int(time.time()))
-    nonce = os.urandom(16).hex()
-    data_to_sign = f"image-preview|{upload_file_id}|{timestamp}|{nonce}"
-    sign = hmac.new(_secret_key(), data_to_sign.encode(), hashlib.sha256).digest()
-    encoded_sign = base64.urlsafe_b64encode(sign).decode()
+    query = sign_preview_query(f"image-preview|{upload_file_id}")
+    return f"{file_preview_url}?timestamp={query['timestamp']}&nonce={query['nonce']}&sign={query['sign']}"
 
-    return f"{file_preview_url}?timestamp={timestamp}&nonce={nonce}&sign={encoded_sign}"
+
+def verify_preview_signature(
+    file_id: str, timestamp: str, nonce: str, sign: str, *, preview_kind: Literal["image", "file"]
+) -> bool:
+    """Verify a preview before parsing its timestamp, retaining the inclusive timeout boundary."""
+    expected = encode_signature(f"{preview_kind}-preview|{file_id}|{timestamp}|{nonce}")
+    return sign == expected and int(time.time()) - int(timestamp) <= dify_config.FILES_ACCESS_TIMEOUT
 
 
 def verify_tool_file_signature(file_id: str, timestamp: str, nonce: str, sign: str) -> bool:
-    """
-    verify signature
-    """
-    data_to_sign = f"file-preview|{file_id}|{timestamp}|{nonce}"
-    recalculated_sign = hmac.new(_secret_key(), data_to_sign.encode(), hashlib.sha256).digest()
-    recalculated_encoded_sign = base64.urlsafe_b64encode(recalculated_sign).decode()
-
-    # verify signature
-    if sign != recalculated_encoded_sign:
-        return False
-
-    current_time = int(time.time())
-    return current_time - int(timestamp) <= dify_config.FILES_ACCESS_TIMEOUT
+    """Verify the fixed tool purpose. Callers cannot select a different preview audience."""
+    return verify_preview_signature(file_id, timestamp, nonce, sign, preview_kind="file")
 
 
 def get_signed_file_uri_for_plugin(
@@ -113,8 +116,7 @@ def get_signed_file_uri_for_plugin(
         user_from=user_from,
         max_size=max_size,
     )
-    sign = hmac.new(_secret_key(), data_to_sign.encode(), hashlib.sha256).digest()
-    encoded_sign = base64.urlsafe_b64encode(sign).decode()
+    encoded_sign = encode_signature(data_to_sign)
     query_params = {
         "timestamp": timestamp,
         "nonce": nonce,
@@ -158,10 +160,7 @@ def verify_plugin_file_signature(
         user_from=user_from,
         max_size=max_size,
     )
-    recalculated_sign = hmac.new(_secret_key(), data_to_sign.encode(), hashlib.sha256).digest()
-    recalculated_encoded_sign = base64.urlsafe_b64encode(recalculated_sign).decode()
-
-    if sign != recalculated_encoded_sign:
+    if sign != encode_signature(data_to_sign):
         return False
 
     try:

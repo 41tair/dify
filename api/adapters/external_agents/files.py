@@ -50,14 +50,14 @@ logger = logging.getLogger(__name__)
 class RemoteFileRequester:
     def request(self, method: str, url: str, **kwargs: object) -> httpx.Response:
         """Use the unified file owner; caller's explicit FileAccessScope crosses the I/O thread."""
-        from core.file import remote_fetcher
+        from adapters.files import remote_fetcher
 
         return remote_fetcher.make_request(method, url, **kwargs)  # type: ignore[arg-type]
 
 
 def _access_scope(scope: FileScope):
+    from context.file_access import FileAccessScope
     from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-    from core.app.file_access import FileAccessScope
 
     return FileAccessScope(
         tenant_id=scope.tenant_id,
@@ -102,7 +102,7 @@ class DifyFileAdapter:
 
     def read_authorized(self, scope: FileScope, reference: FileReference, *, max_bytes: int) -> FileBlob:
         """Read an admitted file under complete tenant/principal grants before storage I/O."""
-        from core.app.file_access import DatabaseFileAccessController
+        from adapters.files.access import DatabaseFileAccessController
 
         self._lifecycle.ensure_input_access(scope, reference)
         self._remaining(scope)
@@ -193,7 +193,7 @@ class DifyFileAdapter:
         # separate from Agent endpoint validation, and credentials never follow.
         from urllib.parse import urlsplit, urlunsplit
 
-        from core.app.file_access import bind_file_access_scope
+        from context.file_access import bind_file_access_scope
 
         parsed = urlsplit(url)
         checked_url(urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")))

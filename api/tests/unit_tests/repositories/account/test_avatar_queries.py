@@ -4,8 +4,8 @@ import pytest
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from context.file_access import FileAccessScope, bind_file_access_scope
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.app.file_access import FileAccessScope, bind_file_access_scope
 from models.enums import CreatorUserRole
 from repositories.account.repository import SQLAlchemyAccountRepository
 from tests.helpers.unit.model_factories import make_account, make_upload_file

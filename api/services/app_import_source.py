@@ -9,8 +9,8 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
+from adapters.files import remote_fetcher
 from configs import dify_config
-from core.file import remote_fetcher
 from core.tools.errors import ToolSSRFError
 from libs.url_utils import github_blob_to_raw_url
 from services.agent.errors import InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError

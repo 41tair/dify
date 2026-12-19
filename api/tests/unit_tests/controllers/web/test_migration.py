@@ -1525,13 +1525,13 @@ def test_chatbot_completion_releases_ownership_fence_before_notifying_subscriber
 
 @pytest.mark.parametrize("granted", [False, True])
 def test_chatbot_admission_preserves_trusted_app_default_file_grants(harness: ClaimHarness, granted: bool) -> None:
+    from context.file_access import FileAccessScope, bind_file_access_scope
     from core.app.apps.chat.app_generator import ChatAppGenerator
     from core.app.entities.app_invoke_entities import UserFrom
-    from core.app.file_access import FileAccessScope, bind_file_access_scope
-    from core.workflow.file_reference import build_file_reference
     from graphon.file import File, FileTransferMethod, FileType
     from models.enums import CreatorUserRole
     from repositories.entities.web_execution import WebExecutionResourcesChangedError
+    from runtime_contracts.file_reference import build_file_reference
     from tests.helpers.unit.model_factories import make_upload_file
 
     base = harness.oauth.base
@@ -1632,10 +1632,10 @@ def test_chatbot_generated_attachment_cannot_be_added_after_claim(
     monkeypatch: pytest.MonkeyPatch,
     redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> None:
+    from adapters.files import tool_file_manager
     from core.app.apps import base_app_queue_manager
     from core.app.apps.base_app_runner import AppRunner
     from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-    from core.tools import tool_file_manager
     from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
     from models.model import MessageFile
     from models.tools import ToolFile
@@ -1906,9 +1906,10 @@ def test_claim_stops_unfinished_runs_and_transfers_all_conversations(
 
 
 def test_claim_transfers_persistent_file_ownership(harness: ClaimHarness) -> None:
+    from adapters.files.access import DatabaseFileAccessController
+    from context.file_access import FileAccessScope
     from core.app.entities.app_invoke_entities import InvokeFrom as AppInvokeFrom
     from core.app.entities.app_invoke_entities import UserFrom
-    from core.app.file_access import DatabaseFileAccessController, FileAccessScope
     from models.enums import CreatorUserRole
     from models.model import UploadFile
     from models.tools import ToolFile

@@ -38,13 +38,13 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, object_session
 from yaml.error import MarkedYAMLError
 
+from adapters.files.tool_file_manager import ToolFileManager
 from configs import dify_config
 from constants import BYTES_PER_MIB
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
 from core.errors.error import ProviderTokenNotInitError
 from core.model_manager import ModelManager
-from core.tools.tool_file_manager import ToolFileManager
 from extensions.ext_storage import storage
 from graphon.model_runtime.entities.message_entities import (
     ImagePromptMessageContent,
@@ -102,6 +102,7 @@ from repositories.agent.agent_skill_bindings import (
 from repositories.tag_repository import replace_skill_tag_bindings
 from services.agent.config_assets_store import SkillIdentity, WorkspaceSkillSelection
 from services.agent.workspace_skills import resolve_workspace_skills, validate_skill_name
+from services.entities.file_access import StoredToolFile
 from services.file_upload_policy import is_file_size_within_limit
 
 logger = logging.getLogger(__name__)
@@ -592,7 +593,7 @@ class _ToolFileUploads:
     user_id: str
     candidate_ids: Mapping[tuple[str, int], tuple[str, ...]] = field(default_factory=dict)
     stored_digests: dict[str, str | None] = field(default_factory=dict)
-    created: list[ToolFile] = field(default_factory=list)
+    created: list[StoredToolFile] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)

@@ -15,11 +15,11 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.exc import DataError, SQLAlchemyError
 
+from adapters.files.tool_file_manager import resolve_extension
 from core.db.session_factory import session_factory
-from core.tools.tool_file_manager import resolve_extension
-from core.workflow.file_reference import build_file_reference
 from graphon.file import File, FileTransferMethod, get_file_type_by_mime_type
 from models.tools import ToolFile
+from runtime_contracts.file_reference import build_file_reference
 
 
 def reback_tool_file_output(*, tenant_id: str, tool_file_id: str) -> File | None:

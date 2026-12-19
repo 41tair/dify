@@ -9,10 +9,10 @@ from sqlalchemy import delete, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.workflow.file_reference import build_file_reference
 from models.dataset import ChildChunk, Dataset, DatasetKeywordTable, Document, DocumentSegment, DocumentSegmentSummary
 from models.enums import DataSourceType, DocumentCreatedFrom
 from models.model import UploadFile
+from runtime_contracts.file_reference import build_file_reference
 from services.knowledge.indexing.adapters import cleanup
 from services.knowledge.summaries import adapters as summaries
 from tasks.batch_clean_document_task import batch_clean_document_task

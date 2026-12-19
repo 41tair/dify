@@ -9,8 +9,8 @@ from flask import Flask, current_app
 from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session, load_only, sessionmaker
 
+from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
-from core.app.file_access import DatabaseFileAccessController
 from core.model_manager import ModelManager
 from core.rag.data_post_processor.data_post_processor import DataPostProcessor
 from core.rag.datasource.keyword.keyword_factory import Keyword

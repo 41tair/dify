@@ -25,3 +25,19 @@ class UploadFileReferenceNotFoundError(ValueError):
     def __init__(self, missing_file_ids: Iterable[str]) -> None:
         self.missing_file_ids = tuple(sorted(set(missing_file_ids)))
         super().__init__(f"Upload files no longer exist: {list(self.missing_file_ids)}")
+
+
+class UploadFileDeliveryNotFoundError(LookupError):
+    pass
+
+
+class ToolFileDownloadAccessDeniedError(PermissionError):
+    pass
+
+
+class ToolFileDownloadNotFoundError(LookupError):
+    pass
+
+
+class PluginFileUploadAccessDeniedError(PermissionError):
+    pass

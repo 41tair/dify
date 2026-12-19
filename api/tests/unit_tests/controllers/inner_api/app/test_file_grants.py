@@ -24,7 +24,7 @@ from controllers.inner_api.app.file_grants import (
     InvalidSubjectError,
 )
 from enums.creator import CreatorUserRole
-from extensions.ext_application_services import _build_file_grant_service
+from extensions.application_services.files import build_file_grant_service
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
 from models.enums import EndUserType
@@ -139,7 +139,8 @@ def _persist_tool_file(session: Session, *, owner_id: str, tenant_id: str = TENA
 def sqlite_db(sqlite_engine: Engine, granted_config: None) -> Iterator[None]:
     del granted_config
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-    service = _build_file_grant_service(
+    service = build_file_grant_service(
+        database_client=factory,
         files=build_file_service(session_factory=factory),
         repository=FileGrantRepository(session_factory=factory),
     )
@@ -271,7 +272,7 @@ def test_mint_rejects_a_run_deadline_without_produce_scope(app: Flask) -> None:
 def test_mint_rejects_a_run_deadline_beyond_the_workflow_limit(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     now = 1_700_000_000
     # Keep the one-second boundary fixed between payload construction and validation.
-    monkeypatch.setattr("extensions.ext_application_services.time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr("extensions.application_services.files.time.time", lambda: now)
 
     with pytest.raises(InvalidGrantRequestError):
         _mint(

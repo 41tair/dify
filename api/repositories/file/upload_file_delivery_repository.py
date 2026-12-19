@@ -10,11 +10,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.account import Account, Tenant, TenantCustomConfigDict
 from models.model import UploadFile
 from repositories.account.avatar import owned_avatar_file_conditions
-from services.upload_file_delivery_service import (
-    UploadFileDeliveryNotFoundError,
-    UploadFileDeliveryQuery,
-    UploadFileDeliveryRecord,
-)
+from services.entities.file_delivery import UploadFileDeliveryRecord
+from services.errors.file import UploadFileDeliveryNotFoundError
+from services.upload_file_delivery_service import UploadFileDeliveryQuery
 
 _TENANT_CUSTOM_CONFIG_ADAPTER = TypeAdapter(TenantCustomConfigDict)
 

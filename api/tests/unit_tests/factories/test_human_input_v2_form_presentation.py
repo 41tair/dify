@@ -4,6 +4,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import pytest
 
+from adapters.files.signature import sign_tool_file
 from core.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,
@@ -13,7 +14,6 @@ from core.human_input_v2.resolved_form import (
     ResolvedForm,
     SelectInput,
 )
-from core.tools.signature import sign_tool_file
 from core.workflow.nodes.human_input.entities import ParagraphInputConfig
 from core.workflow.nodes.human_input.enums import ValueSourceType
 from factories.human_input_v2_form_presentation import (
@@ -50,7 +50,7 @@ def attachment() -> File:
 def test_file_refresh_keeps_markdown_and_both_snapshot_representations_consistent(
     form: ResolvedForm, markup: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("core.tools.signature.time.time", lambda: 1700000000)
+    monkeypatch.setattr("adapters.files.signature.time.time", lambda: 1700000000)
     url = sign_tool_file("b4c3d2e1-0000-4000-8000-123456789abc", ".pdf")
     external = "https://example.com/report.pdf?download=true"
     before = f"Review {markup.format(url=url)} / {markup.format(url=url)} / [External]({external}) "
@@ -62,8 +62,8 @@ def test_file_refresh_keeps_markdown_and_both_snapshot_representations_consisten
             "legacy_form_content": before + "{{#$output.note#}}" + after,
         }
     )
-    monkeypatch.setattr("core.tools.signature.time.time", lambda: 1700000400)
-    monkeypatch.setattr("core.tools.signature.os.urandom", lambda _: b"\x01" * 16)
+    monkeypatch.setattr("adapters.files.signature.time.time", lambda: 1700000400)
+    monkeypatch.setattr("adapters.files.signature.os.urandom", lambda _: b"\x01" * 16)
     new_url = sign_tool_file("b4c3d2e1-0000-4000-8000-123456789abc", ".pdf")
     parsed = urlsplit(new_url)
     new_url = parsed._replace(query=urlencode(parse_qsl(parsed.query))).geturl()

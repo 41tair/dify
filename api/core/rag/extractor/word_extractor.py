@@ -20,7 +20,7 @@ from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from httpx import Response
 
-from core.file import remote_fetcher
+from adapters.files import remote_fetcher
 from core.rag.extractor.extractor_base import BaseExtractor
 from core.rag.models.document import Document
 from libs.http_headers import content_type_media_type

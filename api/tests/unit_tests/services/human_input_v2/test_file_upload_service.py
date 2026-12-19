@@ -197,7 +197,7 @@ def test_uploads_local_and_remote_files_as_the_original_initiator(
             request=httpx.Request(method, url),
         )
 
-    monkeypatch.setattr("core.file.remote_fetcher.make_request", fetch)
+    monkeypatch.setattr("adapters.files.remote_fetcher.make_request", fetch)
     remote = client.post(
         "/human-input/v2/files/remote", headers=headers, json={"url": "https://example.com/remote.txt"}
     )

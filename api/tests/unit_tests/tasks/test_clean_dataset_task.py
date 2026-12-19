@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import tasks.clean_dataset_task as task_module
 from core.rag.index_processor.constant.index_type import IndexStructureType
-from core.workflow.file_reference import build_file_reference
 from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.dataset import Document, DocumentSegment, DocumentSegmentSummary, Pipeline
@@ -23,6 +22,7 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
+from runtime_contracts.file_reference import build_file_reference
 from tasks.clean_dataset_task import clean_dataset_task
 from tasks.clean_document_task import _delete_document_rows_and_unreferenced_files
 from tests.helpers.unit.model_factories import make_workflow

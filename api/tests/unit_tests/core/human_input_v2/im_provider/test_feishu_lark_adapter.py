@@ -652,7 +652,7 @@ def test_directory_projects_avatar_from_captured_user(
     gateway.user_responses.append(_page([json.loads(fixture.read_text())]))
     gateway.department_responses.append(_page([]))
     mocker.patch(
-        "core.file.remote_fetcher.make_request",
+        "adapters.files.remote_fetcher.make_request",
         return_value=httpx.Response(
             200,
             headers={"Content-Type": "image/png"},
@@ -725,7 +725,7 @@ def test_directory_downloads_avatars_in_bounded_batches(
             with lock:
                 active -= 1
 
-    mocker.patch("core.file.remote_fetcher.make_request", side_effect=download)
+    mocker.patch("adapters.files.remote_fetcher.make_request", side_effect=download)
 
     result = _adapter(monkeypatch, provider, gateway).directory.read_directory()
 
@@ -773,7 +773,7 @@ def test_directory_handles_missing_avatar_and_rejects_failed_avatar_download(
         content=content,
         request=httpx.Request("GET", "https://example.invalid/avatar.png"),
     )
-    mocker.patch("core.file.remote_fetcher.make_request", return_value=response)
+    mocker.patch("adapters.files.remote_fetcher.make_request", return_value=response)
 
     result = _adapter(monkeypatch, provider, gateway).directory.read_directory()
 

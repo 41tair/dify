@@ -7,7 +7,6 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
-from core.workflow.file_reference import build_file_reference
 from domain.workflow.agent_node import AGENT_NODE_KIND, AGENT_NODE_VERSION, iter_agent_v2_nodes
 from graphon.enums import BuiltinNodeTypes
 from models.account import Account
@@ -51,6 +50,7 @@ from repositories.workflow.agent_package_import import (
     _create_workflow_only_agent,
     clone_inline_workflow_agent,
 )
+from runtime_contracts.file_reference import build_file_reference
 from services.agent.dependency_service import extract_package_dependencies
 from services.agent.dsl_entities import (
     AGENT_NODE_JOB_DSL_KEY,

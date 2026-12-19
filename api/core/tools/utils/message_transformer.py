@@ -9,13 +9,13 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-from core.app.file_access import grant_tool_file_access
+from adapters.files.tool_file_manager import ToolFileManager, resolve_extension
+from context.file_access import grant_tool_file_access
 from core.tools.entities.tool_entities import ToolInvokeMessage
-from core.tools.tool_file_manager import ToolFileManager, resolve_extension
-from core.workflow.file_reference import parse_file_reference
 from graphon.file import File, FileTransferMethod, FileType
 from libs.login import current_user
 from models import Account
+from runtime_contracts.file_reference import parse_file_reference
 
 logger = logging.getLogger(__name__)
 

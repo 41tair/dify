@@ -6,11 +6,11 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.signature import get_signed_file_uri_for_plugin
 from clients.agent_backend.factory import create_home_snapshot_client, create_workspace_client
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
 from core.helper.encrypter import encrypt_token
-from core.tools.signature import get_signed_file_uri_for_plugin
 from core.tools.tool_engine import ToolEngine
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_storage import storage

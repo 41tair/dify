@@ -7,9 +7,9 @@ import pytest
 from flask import Flask, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
+from adapters.files.access import DatabaseFileAccessController
+from adapters.files.tool_file_manager import ToolFileManager
 from controllers.trigger.webhook_request import WebhookRequestParser
-from core.app.file_access import DatabaseFileAccessController
-from core.tools.tool_file_manager import ToolFileManager
 from core.workflow.nodes.trigger_webhook.entities import (
     ContentType,
     WebhookBodyParameter,

@@ -12,11 +12,9 @@ from controllers.common.schema import query_params_from_model, register_schema_m
 from controllers.console.wraps import model_validate
 from controllers.files import files_ns
 from extensions.ext_application_services import application_services
+from services.entities.file_delivery import UploadFileDelivery
 from services.errors.file import UnsupportedFileTypeError as UnsupportedFileTypeServiceError
-from services.upload_file_delivery_service import (
-    UploadFileDelivery,
-    UploadFileDeliveryNotFoundError,
-)
+from services.errors.file import UploadFileDeliveryNotFoundError
 
 
 class FileSignatureQuery(BaseModel):

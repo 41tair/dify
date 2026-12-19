@@ -8,19 +8,18 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.files.access import DatabaseFileAccessController
+from adapters.files.signature import sign_upload_file_preview_url
 from core.agent.base_agent_runner import BaseAgentRunner
 from core.agent.errors import AgentMaxIterationError
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.entities.queue_entities import QueueAgentThoughtEvent, QueueMessageEndEvent, QueueMessageFileEvent
-from core.app.file_access import DatabaseFileAccessController
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_context import use_credit_usage_metadata
 from core.prompt.agent_history_prompt_transform import AgentHistoryPromptTransform
 from core.tools.entities.tool_entities import ToolInvokeMeta
-from core.tools.signature import sign_upload_file_preview_url
 from core.tools.tool_engine import ToolEngine
 from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool
-from core.workflow.file_reference import build_file_reference
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities import (
     AssistantPromptMessage,
@@ -39,6 +38,7 @@ from graphon.model_runtime.entities.message_entities import ImagePromptMessageCo
 from graphon.model_runtime.model_providers.base.large_language_model import LLMResultAccumulator
 from models import UploadFile
 from models.model import AgentToolCall, Message
+from runtime_contracts.file_reference import build_file_reference
 
 logger = logging.getLogger(__name__)
 

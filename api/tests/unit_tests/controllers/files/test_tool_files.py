@@ -9,11 +9,8 @@ from flask import Flask, Response
 from werkzeug.exceptions import Forbidden, NotFound, UnprocessableEntity
 
 import controllers.files.tool_files as module
-from services.tool_file_download_service import (
-    ToolFileDownload,
-    ToolFileDownloadAccessDeniedError,
-    ToolFileDownloadNotFoundError,
-)
+from services.entities.file_delivery import ToolFileDownload
+from services.errors.file import ToolFileDownloadAccessDeniedError, ToolFileDownloadNotFoundError
 
 
 def _query(*, sign: str = "sig", as_attachment: bool = False) -> module.ToolFileQuery:

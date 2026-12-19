@@ -11,12 +11,12 @@ from clients.agent_backend import (
     AgentBackendRunFailedInternalEvent,
     AgentBackendRunSucceededInternalEvent,
 )
-from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent_v2.output_adapter import WorkflowAgentOutputAdapter
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables.segments import ArrayFileSegment, FileSegment
 from models.agent_config_entities import DeclaredArrayItem, DeclaredOutputConfig, DeclaredOutputType
+from runtime_contracts.file_reference import build_file_reference
 
 
 def _restored_file(*, transfer_method: FileTransferMethod, reference: str) -> File:
