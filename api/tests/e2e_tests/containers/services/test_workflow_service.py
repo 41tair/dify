@@ -26,6 +26,7 @@ from models.model import AppMode
 from models.workflow import WorkflowType
 from repositories.workflow.version_repository import list_app_versions
 from services.errors.app import WorkflowHashNotEqualError
+from services.workflow.debug import DebugRunMissingError
 from services.workflow.reference import WorkflowRef
 from services.workflow.version_contracts import RevisionKind
 from services.workflow_service import WorkflowService
@@ -209,10 +210,9 @@ class TestWorkflowService:
         db_session_with_containers.add(node_execution)
         db_session_with_containers.commit()
 
-        workflow_service = WorkflowService()
-
-        # Act
-        result = workflow_service.get_node_last_run(app, workflow, "test-node-1")
+        result = application_services().workflow_debug.last_run(
+            AppRequestContext(tenant_id=app.tenant_id, app_id=app.id), "test-node-1"
+        )
 
         # Assert
         assert result is not None
@@ -231,15 +231,11 @@ class TestWorkflowService:
         fake = Faker()
         account = self._create_test_account(db_session_with_containers, fake)
         app = self._create_test_app(db_session_with_containers, fake)
-        workflow = self._create_test_workflow(db_session_with_containers, app, account, fake)
-
-        workflow_service = WorkflowService()
-
-        # Act
-        result = workflow_service.get_node_last_run(app, workflow, "non-existent-node")
-
-        # Assert
-        assert result is None
+        self._create_test_workflow(db_session_with_containers, app, account, fake)
+        with pytest.raises(DebugRunMissingError, match="last run not found"):
+            application_services().workflow_debug.last_run(
+                AppRequestContext(tenant_id=app.tenant_id, app_id=app.id), "non-existent-node"
+            )
 
     def test_is_workflow_exist_true(self, db_session_with_containers: Session):
         """

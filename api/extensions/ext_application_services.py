@@ -144,6 +144,7 @@ from extensions.application_services.trigger import TriggerServices, build_trigg
 from extensions.application_services.web_admission import build_web_admission, build_web_migration, build_webapp_access
 from extensions.application_services.webhook import build_webhook_requests
 from extensions.application_services.workflow_collaboration import build_workflow_collaboration
+from extensions.application_services.workflow_debug import build_workflow_debug
 from extensions.application_services.workflow_draft import build_workflow_drafts
 from extensions.application_services.workflow_publication import build_workflow_publication
 from extensions.application_services.workflow_runs import build_workflow_runs
@@ -386,6 +387,7 @@ from services.web_login_handoff import WebLoginHandoffService
 from services.web_migration_service import WebMigrationService
 from services.web_passport_service import WebPassportService
 from services.webapp_access_query_service import WebAppAccessQueryService
+from services.workflow.debug import WorkflowDebug
 from services.workflow.draft import WorkflowDraftService
 from services.workflow.events import WorkflowEventService
 from services.workflow.node_output_inspector_service import NodeOutputInspectorService
@@ -563,6 +565,7 @@ class ApplicationServices:
     webhook_requests: WebhookRequestService
     workflow_app_logs: WorkflowAppLogQueryService
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
+    workflow_debug: WorkflowDebug
     workflow_drafts: WorkflowDraftService
     workflow_publication: WorkflowPublicationService
     workflow_comments: WorkflowCommentService
@@ -1303,6 +1306,14 @@ def build_application_services(
         workflow_drafts=workflow_drafts,
         workflow_publication=build_workflow_publication(
             database_client=database_client, workflows=workflow_service, drafts=workflow_drafts, members=rbac.members
+        ),
+        workflow_debug=build_workflow_debug(
+            sessions=database_client,
+            generation=app_generation,
+            retrieval=knowledge.retrieval,
+            admission=apps.admission,
+            tasks=app_tasks,
+            triggers=triggers.debug,
         ),
         workflow_comments=WorkflowCommentService(
             threads=workflow_comment_repository,

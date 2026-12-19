@@ -169,6 +169,13 @@ def terminal_trace(
     if not keep_retry_history and process_data is not None and RETRY_HISTORY_PROCESS_DATA_KEY in process_data:
         process_data = dict(process_data)
         process_data.pop(RETRY_HISTORY_PROCESS_DATA_KEY, None)
+    return node_execution_trace(execution, session=session, process_data=process_data)
+
+
+def node_execution_trace(
+    execution: WorkflowNodeExecutionModel, *, session: Session, process_data: Mapping[str, Any] | None
+) -> WorkflowNodeExecutionTrace:
+    """Capture a scoped node and creator while the session is open. Debugger reads retain raw retry history."""
     return WorkflowNodeExecutionTrace(
         id=execution.id,
         tenant_id=execution.tenant_id,

@@ -17,10 +17,6 @@ from configs import dify_config
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.credit_usage import CreditUsageAppType
 from core.helper.code_executor.code_executor import CodeLanguage
-from core.repositories.human_input_repository import (
-    HumanInputFormRepository,
-    HumanInputFormRepositoryImpl,
-)
 from core.workflow import workflow_entry
 from core.workflow.nodes.agent_v2.agent_node import DifyAgentNode
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
@@ -73,6 +69,10 @@ from models.agent import WorkflowAgentBindingType
 from models.agent_config_entities import AgentSoulConfig
 from models.human_input import HumanInputForm
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
+from repositories.workflow.human_input.runtime_forms import (
+    HumanInputFormRepository,
+    HumanInputFormRepositoryImpl,
+)
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.workflow_draft_variable_service import DraftVarLoader
 from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
@@ -596,7 +596,7 @@ class TestResponseStreamFilterPauseResumeCases:
         mocker: MockerFixture,
     ) -> None:
         mocker.patch(
-            "core.repositories.human_input_repository.session_factory.create_session",
+            "repositories.workflow.human_input.runtime_forms.session_factory.create_session",
             side_effect=sqlite_session_factory,
         )
         repository = HumanInputFormRepositoryImpl(

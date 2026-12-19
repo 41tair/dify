@@ -11,6 +11,7 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters import human_input_runtime
 from adapters.files.access import DatabaseFileAccessController
 from adapters.files.tool_file_manager import ToolFileManager
 from context.file_access import grant_upload_file_access, is_retriever_segment_access_granted
@@ -24,12 +25,6 @@ from core.model_manager import ModelInstance, QuotaManagedModelInstance
 from core.plugin.impl.exc import PluginDaemonClientSideError, PluginInvokeError
 from core.plugin.impl.plugin import PluginInstaller
 from core.prompt.utils.prompt_message_util import PromptMessageUtil
-from core.repositories.human_input_repository import (
-    FormCreateParams,
-    HumanInputFormEntity,
-    HumanInputFormRepository,
-    HumanInputFormRepositoryImpl,
-)
 from core.tools.errors import ToolInvokeError
 from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
@@ -41,11 +36,8 @@ from core.workflow.nodes.human_input.entities import (
     HumanInputNodeData,
 )
 from domain.human_input.delivery import (
-    BoundRecipient,
     DeliveryChannelConfig,
     DeliveryMethodType,
-    EmailDeliveryMethod,
-    EmailRecipients,
     is_human_input_webapp_enabled,
     parse_human_input_delivery_methods,
 )
@@ -84,6 +76,12 @@ from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from libs.trace_context import ParentTraceContext
 from models.dataset import SegmentAttachmentBinding
 from models.model import UploadFile
+from repositories.workflow.human_input.runtime_forms import (
+    FormCreateParams,
+    HumanInputFormEntity,
+    HumanInputFormRepository,
+    HumanInputFormRepositoryImpl,
+)
 from runtime_contracts.file_reference import build_file_reference
 from services.file_adapters import build_file_service
 from services.file_service import UploadFileCreator
@@ -147,31 +145,6 @@ def resolve_dify_run_context(run_context: Mapping[str, Any] | DifyRunContext) ->
     if isinstance(raw_ctx, DifyRunContext):
         return raw_ctx
     return DifyRunContext.model_validate(raw_ctx)
-
-
-def apply_dify_debug_email_recipient(
-    method: DeliveryChannelConfig,
-    *,
-    enabled: bool,
-    actor_id: str | None,
-) -> DeliveryChannelConfig:
-    """Apply the Dify debugger-specific email recipient override outside `graphon`."""
-    if not enabled:
-        return method
-    if not isinstance(method, EmailDeliveryMethod):
-        return method
-    if not method.config.debug_mode:
-        return method
-
-    if actor_id is None:
-        debug_recipients = EmailRecipients(include_bound_group=False, items=[])
-    else:
-        debug_recipients = EmailRecipients(
-            include_bound_group=False,
-            items=[BoundRecipient(reference_id=actor_id)],
-        )
-    debug_config = method.config.with_recipients(debug_recipients)
-    return method.model_copy(update={"config": debug_config})
 
 
 class DifyFileReferenceFactory(FileReferenceFactoryProtocol):
@@ -991,7 +964,7 @@ class DifyHumanInputNodeRuntime:
         if invoke_source in {"debugger", "explore"}:
             methods = [method for method in methods if method.type != DeliveryMethodType.WEBAPP]
         return [
-            apply_dify_debug_email_recipient(
+            human_input_runtime.apply_dify_debug_email_recipient(
                 method,
                 enabled=invoke_source == "debugger",
                 actor_id=self._run_context.user_id,

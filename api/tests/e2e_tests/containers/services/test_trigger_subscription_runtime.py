@@ -19,8 +19,7 @@ from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
 from models.workflow import Workflow
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
 from services.plugin.dispatch_identity import PLUGIN_IDENTIFIER_HEADER
-from services.trigger.debug_events import PluginTriggerDebugEvent, build_plugin_pool_key
-from services.trigger.debug_service import TriggerDebugEvent
+from services.trigger.debug_events import PluginTriggerDebugEvent, TriggerDebugEvent, build_plugin_pool_key
 from services.trigger.subscription_query_service import TriggerSubscriptionRuntime
 from services.trigger.trigger_request_service import TriggerHttpRequestCachingService
 from tests.e2e_tests.containers.services import test_trigger_subscription_builder

@@ -11,6 +11,12 @@ from core.workflow.nodes.human_input.pause_reason import (
     HumanInputRequired,
     PauseReason,
 )
+from domain.human_input.delivery import (
+    BoundRecipient,
+    DeliveryChannelConfig,
+    EmailDeliveryMethod,
+    EmailRecipients,
+)
 from domain.human_input.enums import ValueSourceType
 from domain.human_input.recipients import FormDisposition
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
@@ -86,3 +92,28 @@ def resolve_human_input_pause_reason_inputs(
         else reason
         for reason in reasons
     ]
+
+
+def apply_dify_debug_email_recipient(
+    method: DeliveryChannelConfig,
+    *,
+    enabled: bool,
+    actor_id: str | None,
+) -> DeliveryChannelConfig:
+    """Apply the Dify debugger-specific email recipient override outside `graphon`."""
+    if not enabled:
+        return method
+    if not isinstance(method, EmailDeliveryMethod):
+        return method
+    if not method.config.debug_mode:
+        return method
+
+    if actor_id is None:
+        debug_recipients = EmailRecipients(include_bound_group=False, items=[])
+    else:
+        debug_recipients = EmailRecipients(
+            include_bound_group=False,
+            items=[BoundRecipient(reference_id=actor_id)],
+        )
+    debug_config = method.config.with_recipients(debug_recipients)
+    return method.model_copy(update={"config": debug_config})

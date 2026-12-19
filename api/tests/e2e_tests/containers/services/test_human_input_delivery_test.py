@@ -19,12 +19,14 @@ from domain.human_input.delivery import (
     ExternalRecipient,
 )
 from domain.human_input.enums import HumanInputFormKind
+from extensions.ext_application_services import application_services
 from graphon.enums import BuiltinNodeTypes
+from machinery.context import AppRequestContext, RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.human_input import HumanInputForm, HumanInputFormRecipient, HumanInputFormUploadFile
 from models.model import App, AppMode, UploadFile
 from models.workflow import Workflow, WorkflowType
-from services.workflow_service import WorkflowService
+from services.workflow.debug import DeliveryTest
 
 
 def _create_app_with_draft_workflow(
@@ -114,13 +116,12 @@ def test_human_input_delivery_test_sends_email(
     monkeypatch.setattr("services.human_input_delivery_test_service.mail.is_inited", lambda: True)
     monkeypatch.setattr("services.human_input_delivery_test_service.mail.send", send_mock)
 
-    service = WorkflowService()
-    service.test_human_input_delivery(
-        app_model=app,
-        account=account,
-        node_id="human-node",
-        delivery_method_id=str(delivery_method_id),
-        session=db_session_with_containers,
+    application_services().workflow_debug.form(
+        RequestContext("request", None, account.id, app.tenant_id),
+        AppRequestContext(tenant_id=app.tenant_id, app_id=app.id),
+        "human-node",
+        {},
+        DeliveryTest(str(delivery_method_id)),
     )
 
     assert send_mock.call_count == 1
@@ -142,12 +143,12 @@ def test_human_input_delivery_test_form_accepts_file_upload(
     monkeypatch.setattr("services.human_input_delivery_test_service.mail.is_inited", lambda: True)
     monkeypatch.setattr("services.human_input_delivery_test_service.mail.send", MagicMock())
 
-    WorkflowService().test_human_input_delivery(
-        app_model=app,
-        account=account,
-        node_id="human-node",
-        delivery_method_id=str(delivery_method_id),
-        session=db_session_with_containers,
+    application_services().workflow_debug.form(
+        RequestContext("request", None, account.id, app.tenant_id),
+        AppRequestContext(tenant_id=app.tenant_id, app_id=app.id),
+        "human-node",
+        {},
+        DeliveryTest(str(delivery_method_id)),
     )
 
     form = db_session_with_containers.scalar(
@@ -211,12 +212,12 @@ def test_human_input_delivery_test_form_accepts_remote_file_upload(
     monkeypatch.setattr("services.human_input_delivery_test_service.mail.is_inited", lambda: True)
     monkeypatch.setattr("services.human_input_delivery_test_service.mail.send", MagicMock())
 
-    WorkflowService().test_human_input_delivery(
-        app_model=app,
-        account=account,
-        node_id="human-node",
-        delivery_method_id=str(delivery_method_id),
-        session=db_session_with_containers,
+    application_services().workflow_debug.form(
+        RequestContext("request", None, account.id, app.tenant_id),
+        AppRequestContext(tenant_id=app.tenant_id, app_id=app.id),
+        "human-node",
+        {},
+        DeliveryTest(str(delivery_method_id)),
     )
 
     form = db_session_with_containers.scalar(

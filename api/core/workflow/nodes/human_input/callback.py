@@ -8,7 +8,6 @@ from typing import Any
 
 from adapters.human_input_runtime import resolve_variable_select_input_options
 from configs import dify_config
-from core.repositories.human_input_repository import FormCreateParams, HumanInputFormEntity, HumanInputFormRepository
 from core.workflow.node_runtime import DifyFileReferenceFactory
 from domain.human_input.delivery import DeliveryChannelConfig
 from domain.human_input.enums import HumanInputFormStatus
@@ -18,6 +17,11 @@ from graphon.variables.factory import build_segment
 from graphon.variables.segments import Segment
 from graphon.variables.template_resolution import convert_template
 from libs.datetime_utils import ensure_naive_utc, naive_utc_now
+from repositories.workflow.human_input.runtime_forms import (
+    FormCreateParams,
+    HumanInputFormEntity,
+    HumanInputFormRepository,
+)
 
 from .constants import OUTPUT_FIELD_ACTION_ID, OUTPUT_FIELD_ACTION_VALUE, OUTPUT_FIELD_RENDERED_CONTENT, TIMEOUT_HANDLE
 from .entities import (

@@ -6049,7 +6049,6 @@ forbidden_modules =
     services.human_input_v2.submission_service
     services.human_input_v2.submission_contracts
     services.human_input_v2.otp_contracts
-    core.repositories.human_input_repository
     extensions.ext_database
     models.human_input
     models.human_input_v2
@@ -6642,3 +6641,51 @@ forbidden_modules =
     sqlalchemy
     tasks
     werkzeug
+
+[importlinter:contract:workflow-debug-application]
+name = Console workflow debugging uses scoped execution ports without request sessions
+type = forbidden
+source_modules =
+    services.workflow.debug
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    factories
+    fields
+    flask
+    models
+    repositories
+    services.workflow_service
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-debug-controllers]
+name = Console draft debugging and generation do not manage sessions or execution engines
+type = forbidden
+source_modules =
+    controllers.console.app.workflow_debug
+    controllers.console.app.generator
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    core.db
+    core.workflow.workflow_entry
+    extensions.ext_database
+    extensions.ext_redis
+    factories
+    models
+    repositories
+    services.workflow_service
+    services.human_input_service
+    services.app_task_service
+    services.trigger.debug_service
+    sqlalchemy
+    tasks
+allow_indirect_imports = True

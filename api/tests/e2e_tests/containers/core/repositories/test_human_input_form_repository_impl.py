@@ -7,7 +7,6 @@ from uuid import uuid4
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from core.repositories.human_input_repository import FormCreateParams, HumanInputFormRepositoryImpl
 from core.workflow.nodes.human_input.entities import FormDefinition, HumanInputNodeData, UserActionConfig
 from domain.human_input.delivery import (
     DeliveryChannelConfig,
@@ -33,6 +32,7 @@ from models.human_input import (
     HumanInputFormRecipient,
     RecipientType,
 )
+from repositories.workflow.human_input.runtime_forms import FormCreateParams, HumanInputFormRepositoryImpl
 
 
 def _create_tenant_with_members(session: Session, member_emails: list[str]) -> tuple[Tenant, list[Account]]:

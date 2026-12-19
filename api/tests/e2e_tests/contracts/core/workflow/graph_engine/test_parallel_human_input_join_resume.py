@@ -4,12 +4,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol, override
 
-from core.repositories.human_input_repository import (
-    FormCreateParams,
-    HumanInputFormEntity,
-    HumanInputFormRecipientEntity,
-    HumanInputFormRepository,
-)
 from core.workflow.node_runtime import DifyFileReferenceFactory
 from core.workflow.nodes.human_input.callback import (
     DifyHITLCallback,
@@ -44,6 +38,12 @@ from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
 from libs.datetime_utils import naive_utc_now
+from repositories.workflow.human_input.runtime_forms import (
+    FormCreateParams,
+    HumanInputFormEntity,
+    HumanInputFormRecipientEntity,
+    HumanInputFormRepository,
+)
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
