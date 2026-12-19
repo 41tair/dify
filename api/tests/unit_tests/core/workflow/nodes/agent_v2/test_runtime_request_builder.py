@@ -87,7 +87,7 @@ def use_real_skill_bindings() -> bool:
 def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch, use_real_skill_bindings: bool) -> None:
     if not use_real_skill_bindings:
         monkeypatch.setattr(
-            "core.workflow.nodes.agent_v2.runtime_request_builder.load_runtime_agent_skill_configs",
+            "adapters.skill_runtime.load_runtime_agent_skill_configs",
             lambda **_kwargs: [],
         )
 

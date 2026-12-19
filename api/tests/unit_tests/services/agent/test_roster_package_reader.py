@@ -15,7 +15,9 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
+from adapters.skills import skill_archive_codec
 from configs import dify_config
+from domain.skills import SkillVersionManifest
 from extensions.application_services.agent import build_workspace_skill_reader
 from models.agent import (
     Agent,
@@ -32,7 +34,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, CustomizeTokenStrategy
 from models.model import App, AppMode, IconType, Site
-from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
+from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion
 from models.tools import ToolFile
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
@@ -67,7 +69,6 @@ from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app_dsl_service import AppDslService
 from services.entities.dsl_entities import make_app_dsl
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
-from services.skill_management_service import SkillManagementService
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
@@ -1179,7 +1180,7 @@ def test_export_uses_current_workspace_skill_bindings(
         workspace_skills=WorkspaceSkillReader(
             store=AgentConfigRepository(session_factory=sqlite_session_factory),
             load_archive=load_legacy_skill,
-            codec=SkillManagementService,
+            codec=skill_archive_codec(),
         ),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         storage_backend=storage,

@@ -95,6 +95,62 @@ def _create_tag_binding_if_absent(
     return True
 
 
+def skill_tags_by_id(session: Session, *, tenant_id: str, skill_ids: list[str]) -> dict[str, list[str]]:
+    """Return ordered Skill tags for the supplied workspace targets in this transaction."""
+    if not skill_ids:
+        return {}
+    tags_by_skill_id: dict[str, list[str]] = {skill_id: [] for skill_id in skill_ids}
+    rows = session.execute(
+        select(TagBinding.target_id, Tag.name)
+        .join(Tag, Tag.id == TagBinding.tag_id)
+        .where(
+            TagBinding.tenant_id == tenant_id,
+            TagBinding.target_id.in_(skill_ids),
+            Tag.tenant_id == tenant_id,
+            Tag.type == TagType.SKILL,
+        )
+        .order_by(TagBinding.created_at, TagBinding.id)
+    )
+    for skill_id, tag_name in rows:
+        tags_by_skill_id.setdefault(skill_id, []).append(tag_name)
+    return tags_by_skill_id
+
+
+def skill_tag_counts(session: Session, *, tenant_id: str) -> list[dict[str, object]]:
+    """Count workspace Skill uses including unbound tags, ordered by popularity."""
+    rows = session.execute(
+        select(Tag.name, func.count(TagBinding.id).label("binding_count"))
+        .outerjoin(
+            TagBinding,
+            (Tag.id == TagBinding.tag_id) & (TagBinding.tenant_id == tenant_id),
+        )
+        .where(
+            Tag.tenant_id == tenant_id,
+            Tag.type == TagType.SKILL,
+        )
+        .group_by(Tag.id, Tag.name)
+        .order_by(func.count(TagBinding.id).desc(), func.lower(Tag.name))
+    ).all()
+    return [{"tag": tag, "count": count} for tag, count in rows]
+
+
+def tagged_skill_ids(*, tenant_id: str, tags: list[str]) -> sa.Select[tuple[str | None]]:
+    """Select workspace targets that have every requested normalized Skill tag."""
+    requested_tag_keys = [tag.casefold() for tag in tags]
+    return (
+        select(TagBinding.target_id)
+        .join(Tag, Tag.id == TagBinding.tag_id)
+        .where(
+            TagBinding.tenant_id == tenant_id,
+            Tag.tenant_id == tenant_id,
+            Tag.type == TagType.SKILL,
+            func.lower(Tag.name).in_(requested_tag_keys),
+        )
+        .group_by(TagBinding.target_id)
+        .having(func.count(func.distinct(func.lower(Tag.name))) == len(requested_tag_keys))
+    )
+
+
 def replace_skill_tag_bindings(
     session: Session,
     *,

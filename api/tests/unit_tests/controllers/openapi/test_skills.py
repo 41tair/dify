@@ -62,16 +62,11 @@ from controllers.openapi.skills import (
     _skill_upload_parts,
 )
 from machinery.context import RequestContext
-from services.skill_management_service import (
-    PublishedSkillArchive,
-    SkillErrorDetail,
-    SkillManagementService,
-    SkillManagementServiceError,
-    SkillOverwritePayload,
-    SkillServiceErrorCode,
-)
 from services.skill_management_service import SkillImportPayload as ServiceSkillImportPayload
+from services.skill_management_service import SkillManagementService, SkillOverwritePayload
 from services.skill_management_service import SkillPublishPayload as ServiceSkillPublishPayload
+from services.skills.contracts import SkillArchive, SkillErrorDetail, SkillManagementServiceError, SkillServiceErrorCode
+from services.skills.reads import SkillReads
 from tests.helpers.unit.controllers.openapi.auth._world import TENANT_ID, account_subject, make_ctx, never_reached
 
 WORKSPACE_ID = "ws-id"
@@ -124,7 +119,7 @@ def _stub(monkeypatch: pytest.MonkeyPatch, name: str, replacement: Callable[...,
     def stand_in(_service: SkillManagementService, **kwargs: object) -> object:
         return replacement(**kwargs)
 
-    monkeypatch.setattr(SkillManagementService, name, stand_in)
+    monkeypatch.setattr(SkillReads if hasattr(SkillReads, name) else SkillManagementService, name, stand_in)
 
 
 def _record(monkeypatch: pytest.MonkeyPatch, name: str, result: object) -> list[Record]:
@@ -159,16 +154,16 @@ def _import(files: Mapping[str, bytes], **fields: object) -> tuple[SkillImportRe
     return cast(tuple[SkillImportResponse, int], _call(SkillImportApi(), SkillImportApi.post, body=body))
 
 
-def _archive(filename: str) -> PublishedSkillArchive:
+def _archive(filename: str) -> SkillArchive:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("expense-sop/SKILL.md", "---\nname: expense-sop\n---\n")
-    return PublishedSkillArchive(filename=filename, mime_type="application/zip", payload=buffer.getvalue())
+    return SkillArchive(filename=filename, mime_type="application/zip", payload=buffer.getvalue())
 
 
 _HANDLER_CALLS: Mapping[str, Callable[[], object]] = {
-    "get_skill": lambda: _call(SkillDescribeApi(), SkillDescribeApi.get, SKILL_ID),
-    "export_version_archive": lambda: _call(
+    "describe_skill": lambda: _call(SkillDescribeApi(), SkillDescribeApi.get, SKILL_ID),
+    "export_archive": lambda: _call(
         SkillExportApi(), SkillExportApi.get, SKILL_ID, query=SkillExportQuery(version_id=SKILL_ID)
     ),
     "publish_skill": lambda: _call(SkillPublishApi(), SkillPublishApi.post, SKILL_ID, body=SkillPublishPayload()),
@@ -195,8 +190,8 @@ def test_rejection_relays_unknown_codes_with_their_status() -> None:
 @pytest.mark.parametrize(
     ("method", "code", "error_type", "status"),
     [
-        ("get_skill", SkillServiceErrorCode.SKILL_NOT_FOUND, SkillNotFound, 404),
-        ("export_version_archive", SkillServiceErrorCode.SKILL_VERSION_NOT_FOUND, SkillVersionNotFound, 404),
+        ("describe_skill", SkillServiceErrorCode.SKILL_NOT_FOUND, SkillNotFound, 404),
+        ("export_archive", SkillServiceErrorCode.SKILL_VERSION_NOT_FOUND, SkillVersionNotFound, 404),
         ("overwrite_skill", SkillServiceErrorCode.SKILL_CONFLICT, DraftChanged, 409),
         ("import_skill", SkillServiceErrorCode.SKILL_NAME_CONFLICT, SkillNameConflict, 409),
         ("overwrite_skill", SkillServiceErrorCode.SKILL_NAME_MISMATCH, SkillNameMismatch, 400),
@@ -255,12 +250,27 @@ def test_list_skills_passes_filters_and_pages(monkeypatch: pytest.MonkeyPatch) -
 def test_describe_skill_returns_draft_hash_and_latest_version(
     monkeypatch: pytest.MonkeyPatch, versions: list[Record], latest: Record | None
 ) -> None:
-    _stub(monkeypatch, "get_skill", lambda **_: _skill())
-    _stub(monkeypatch, "list_versions", lambda **_: {"data": versions})
+    _stub(monkeypatch, "describe_skill", lambda **_: _skill(latest_version=versions[0] if versions else None))
     result = cast(SkillDescribeResponse, _call(SkillDescribeApi(), SkillDescribeApi.get, SKILL_ID))
     assert result.draft_hash == str(UPDATED_AT)
     assert result.model_dump(include={"latest_version": {"id", "created_by"}}) == {"latest_version": latest}
     assert "files" not in result.model_dump()
+
+
+def test_describe_and_export_current_draft_from_catalog(app: Flask) -> None:
+    """Resolve an imported draft through the real OpenAPI read graph before publication."""
+    content = b"---\nname: expense-sop\ndescription: File expenses\n---\n# Draft\n"
+    draft, _ = _import({"SKILL.md": content, "scripts/example.py": b"print(1)"})
+    result = cast(SkillDescribeResponse, _call(SkillDescribeApi(), SkillDescribeApi.get, draft.id))
+    assert result.draft_hash == draft.draft_hash
+    assert result.latest_version is None
+    with app.test_request_context():
+        response = cast(Response, _call(SkillExportApi(), SkillExportApi.get, draft.id, query=SkillExportQuery()))
+    assert response.headers["Content-Disposition"] == "attachment; filename=expense-sop.zip"
+    response.direct_passthrough = False
+    with zipfile.ZipFile(io.BytesIO(response.get_data())) as archive:
+        assert b"# Draft" in archive.read("SKILL.md")
+        assert archive.read("scripts/example.py") == b"print(1)"
 
 
 def test_list_versions_newest_first_and_paged(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -274,18 +284,18 @@ def test_list_versions_newest_first_and_paged(monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.parametrize(
-    ("method", "version", "filename"),
-    [("export_draft_archive", {}, "expense-sop.zip"), ("export_version_archive", {"version_id": SKILL_ID}, "v2.zip")],
+    ("version", "filename"),
+    [({}, "expense-sop.zip"), ({"version_id": SKILL_ID}, "v2.zip")],
     ids=["draft", "version"],
 )
 def test_export_sends_the_zip_as_an_attachment(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, method: str, version: dict[str, str], filename: str
+    app: Flask, monkeypatch: pytest.MonkeyPatch, version: dict[str, str], filename: str
 ) -> None:
-    seen = _record(monkeypatch, method, _archive(filename))
+    seen = _record(monkeypatch, "export_archive", _archive(filename))
     query = SkillExportQuery.model_validate(version)
     with app.test_request_context():
         response = cast(Response, _call(SkillExportApi(), SkillExportApi.get, SKILL_ID, query=query))
-    assert seen == [{"tenant_id": WORKSPACE_ID, "skill_id": SKILL_ID, **version}]
+    assert seen == [{"tenant_id": WORKSPACE_ID, "skill_id": SKILL_ID, "version_id": query.version_id}]
     assert response.mimetype == "application/zip"
     assert response.headers["Content-Disposition"] == f"attachment; filename={filename}"
     response.direct_passthrough = False

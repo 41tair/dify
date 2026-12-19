@@ -219,7 +219,6 @@ ignore_imports =
     core.workflow.nodes.agent_v2.dify_tools_builder -> services
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.prompt_mentions
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.knowledge_runtime_config
-    core.workflow.nodes.agent_v2.runtime_request_builder -> services.skill_management_service
     core.workflow.nodes.agent_v2.session_store -> services.agent.workspace_service
     core.workflow.nodes.agent_v2.validators -> services.agent.knowledge_datasets
     core.workflow.nodes.agent_v2.workspace_retirement_layer -> tasks.collect_agent_resources_task
@@ -4918,4 +4917,73 @@ forbidden_modules =
     services.personal_access_token_service
     services.resource_access_token_service
     tasks
+allow_indirect_imports = True
+
+[importlinter:contract:skill-reads]
+name = Workspace Skill reads and archive handling use only detached values and ports
+type = forbidden
+source_modules =
+    services.skills
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.skill_management_service
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:skill-catalog]
+name = Workspace Skill queries use no storage or application implementations
+type = forbidden
+source_modules =
+    repositories.skills
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    services.skills.reads
+    services.skill_management_service
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:skill-controllers]
+name = Skill controllers have no direct storage, query or legacy kernel dependencies
+type = forbidden
+source_modules =
+    controllers.console.workspace.skills
+    controllers.openapi.skills
+    controllers.inner_api.plugin.skills
+forbidden_modules =
+    adapters
+    core
+    extensions.ext_database
+    extensions.ext_storage
+    models
+    repositories
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:skill-runtime]
+name = Internal Skill downloads and runtime requests are independent of editor transactions
+type = forbidden
+source_modules =
+    controllers.inner_api.plugin.skills
+    core.app.apps.agent_app.runtime_request_builder
+    core.workflow.nodes.agent_v2.runtime_request_builder
+forbidden_modules =
+    controllers.common.session
+    models.skill
+    repositories
+    services.skill_management_service
+    sqlalchemy
 allow_indirect_imports = True

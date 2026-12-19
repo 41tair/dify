@@ -2,15 +2,28 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, load_only
 
+from domain.skills import SkillIdentity
 from models.agent import Agent
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion
 from models.tools import ToolFile
-from services.agent.config_assets_store import SkillIdentity, WorkspaceSkillSelection, WorkspaceSkillSource
+from services.agent.config_assets_store import WorkspaceSkillSelection, WorkspaceSkillSource
 from services.agent.dsl_entities import AgentPackageWorkspaceSkill
 from services.entities.file_grant_entities import FileContentRecord
+
+
+def reference_counts(session: Session, *, tenant_id: str, skill_ids: list[str]) -> dict[str, int]:
+    """Count direct bindings of each workspace Skill in the caller transaction."""
+    if not skill_ids:
+        return {}
+    rows = session.execute(
+        select(AgentSkillBinding.skill_id, func.count())
+        .where(AgentSkillBinding.tenant_id == tenant_id, AgentSkillBinding.skill_id.in_(skill_ids))
+        .group_by(AgentSkillBinding.skill_id)
+    )
+    return dict(rows.tuples().all())
 
 
 def read_workspace_skill_sources(

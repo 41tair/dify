@@ -15,7 +15,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, cast
 
-from dify_agent.layers.config import DifyConfigSkillConfig
 from dify_agent.layers.execution_context import (
     DifyExecutionContextInvokeFrom,
     DifyExecutionContextLayerConfig,
@@ -31,6 +30,7 @@ from dify_agent.protocol import CreateRunRequest
 from dify_agent.protocol.knowledge_fs import KnowledgeFsError
 from dify_agent.protocol.snapshot import SessionSnapshot
 
+from adapters import skill_runtime
 from clients.agent_backend import (
     AgentBackendAgentAppRunInput,
     AgentBackendModelConfig,
@@ -54,7 +54,6 @@ from core.workflow.nodes.agent_v2.runtime_request_builder import (
     build_config_layer_config,
     build_knowledge_layer_config,
     build_shell_layer_config,
-    load_runtime_agent_skill_configs,
 )
 from core.workflow.nodes.agent_v2.tool_snapshot import (
     AgentRuntimeToolDefinition,
@@ -131,18 +130,6 @@ class AgentAppRuntimeRequest:
         return redact_run_request_for_log(self.request)
 
 
-class RuntimeAgentSkillConfigsLoader(Protocol):
-    """Callable protocol for loading runtime skill configs bound to an Agent."""
-
-    def __call__(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        config_snapshot_id: str | None,
-    ) -> list[DifyConfigSkillConfig]: ...
-
-
 class ModelRuntimeProfileResolver(Protocol):
     """Callable protocol for resolving a model's context window and modalities."""
 
@@ -175,7 +162,7 @@ class AgentAppRuntimeRequestBuilder:
         *,
         request_builder: AgentBackendRunRequestBuilder | None = None,
         dify_tools_builder: WorkflowAgentDifyToolLayersBuilder | None = None,
-        skill_configs_loader: RuntimeAgentSkillConfigsLoader | None = None,
+        skill_configs_loader: skill_runtime.RuntimeAgentSkillConfigsLoader | None = None,
         model_profile_resolver: ModelRuntimeProfileResolver | None = None,
         prompt_message_content_builder: FilePromptMessageContentBuilder | None = None,
         knowledge_model_factory: KnowledgeModelFactoryProvider | None = None,
@@ -231,7 +218,7 @@ class AgentAppRuntimeRequestBuilder:
                 "cli_tool_count": len(agent_soul.tools.cli_tools),
             }
 
-        skill_configs_loader = self._skill_configs_loader or load_runtime_agent_skill_configs
+        skill_configs_loader = self._skill_configs_loader or skill_runtime.load_runtime_agent_skill_configs
         runtime_config_skills = skill_configs_loader(
             tenant_id=context.dify_context.tenant_id,
             agent_id=context.agent_id,

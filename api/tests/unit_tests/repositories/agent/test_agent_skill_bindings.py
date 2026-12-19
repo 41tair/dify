@@ -7,7 +7,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.skill import Skill, SkillVersion, SkillVersionManifest
+from domain.skills import SkillVersionManifest
+from models.skill import Skill, SkillVersion
 from models.tools import ToolFile
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from services.agent.config_assets_store import WorkspaceSkillSelection

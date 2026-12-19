@@ -5,12 +5,8 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from domain.agent.config_names import validate_config_skill_name
-from services.agent.config_assets_store import (
-    SkillIdentity,
-    WorkspaceSkillSelection,
-    WorkspaceSkillSource,
-    WorkspaceSkillStore,
-)
+from domain.skills import SkillIdentity
+from services.agent.config_assets_store import WorkspaceSkillSelection, WorkspaceSkillSource, WorkspaceSkillStore
 
 
 def validate_skill_name(name: str) -> str:

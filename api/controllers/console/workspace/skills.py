@@ -21,6 +21,7 @@ from controllers.console.wraps import (
     RBACPermission,
     edit_permission_required,
 )
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs import helper
 from libs.exception import RelayedHTTPError
@@ -36,12 +37,12 @@ from services.skill_management_service import (
     SkillDraftTreePayload,
     SkillImportPayload,
     SkillManagementService,
-    SkillManagementServiceError,
     SkillMetadataPayload,
     SkillPublishPayload,
     SkillRestorePayload,
     SkillVersionUpdatePayload,
 )
+from services.skills.contracts import SkillManagementServiceError
 
 _FILE_UPLOAD_PARAMS = {
     "file": {
@@ -302,8 +303,7 @@ class WorkspaceSkillsApi(Resource):
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.SKILL_VIEW, Workspace())],
     )
-    @with_session(write=False)
-    def get(self, session: Session, request_context: RequestContext):
+    def get(self, request_context: RequestContext):
         query_input: dict[str, object] = {
             "keyword": request.args.get("keyword"),
             "tag": request.args.getlist("tag"),
@@ -313,7 +313,7 @@ class WorkspaceSkillsApi(Resource):
         if "page" in request.args:
             query_input["page"] = request.args.get("page")
         query = WorkspaceSkillsQuery.model_validate(query_input)
-        result = SkillManagementService(session=session).list_skills(
+        result = application_services().skill_reads.list_skills(
             tenant_id=request_context.active_workspace_id,
             keyword=query.keyword,
             page=query.page,
@@ -380,9 +380,8 @@ class WorkspaceSkillFileUploadApi(Resource):
 class WorkspaceSkillTagsApi(Resource):
     @console_ns.response(200, "Workspace Skill tags", console_ns.models[SkillTagListResponse.__name__])
     @console_account_admission()
-    @with_session(write=False)
-    def get(self, session: Session, request_context: RequestContext):
-        result = SkillManagementService(session=session).list_tags(tenant_id=request_context.active_workspace_id)
+    def get(self, request_context: RequestContext):
+        result = application_services().skill_reads.list_tags(tenant_id=request_context.active_workspace_id)
         return dump_response(SkillTagListResponse, result)
 
 
@@ -425,10 +424,9 @@ class WorkspaceSkillApi(Resource):
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.SKILL_VIEW, Workspace())],
     )
-    @with_session(write=False)
-    def get(self, session: Session, request_context: RequestContext, skill_id: str):
+    def get(self, request_context: RequestContext, skill_id: str):
         try:
-            result = SkillManagementService(session=session).get_skill(
+            result = application_services().skill_reads.get_skill(
                 tenant_id=request_context.active_workspace_id, skill_id=skill_id
             )
             return dump_response(SkillDetailResponse, result)
@@ -512,10 +510,9 @@ class WorkspaceSkillExportApi(Resource):
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.SKILL_VIEW, Workspace())],
     )
-    @with_session(write=False)
-    def get(self, session: Session, request_context: RequestContext, skill_id: str):
+    def get(self, request_context: RequestContext, skill_id: str):
         try:
-            result = SkillManagementService(session=session).export_draft_archive(
+            result = application_services().skill_reads.export_archive(
                 tenant_id=request_context.active_workspace_id, skill_id=skill_id
             )
             return send_file(
@@ -637,8 +634,7 @@ class WorkspaceSkillFilePreviewApi(Resource):
     @console_ns.doc(params=query_params_from_model(SkillFileQuery))
     @console_ns.response(200, "Skill file text preview", console_ns.models[SkillFilePreviewResponse.__name__])
     @console_account_admission()
-    @with_session
-    def get(self, session: Session, request_context: RequestContext, skill_id: str):
+    def get(self, request_context: RequestContext, skill_id: str):
         try:
             query = SkillFileQuery.model_validate(
                 {
@@ -646,7 +642,7 @@ class WorkspaceSkillFilePreviewApi(Resource):
                     "version_id": request.args.get("version_id"),
                 }
             )
-            result = SkillManagementService(session=session).preview_file(
+            result = application_services().skill_reads.preview_file(
                 tenant_id=request_context.active_workspace_id,
                 skill_id=skill_id,
                 path=query.path,
@@ -671,8 +667,7 @@ class WorkspaceSkillFileContentApi(Resource):
     )
     @console_ns.response(200, "Skill file content", console_ns.models[BinaryFileResponse.__name__])
     @console_account_admission()
-    @with_session
-    def get(self, session: Session, request_context: RequestContext, skill_id: str):
+    def get(self, request_context: RequestContext, skill_id: str):
         try:
             query = SkillFileQuery.model_validate(
                 {
@@ -680,7 +675,7 @@ class WorkspaceSkillFileContentApi(Resource):
                     "version_id": request.args.get("version_id"),
                 }
             )
-            result = SkillManagementService(session=session).pull_file(
+            result = application_services().skill_reads.pull_file(
                 tenant_id=request_context.active_workspace_id,
                 skill_id=skill_id,
                 path=query.path,
@@ -757,10 +752,9 @@ class WorkspaceSkillReferencesApi(Resource):
     @error_responses(RelayedHTTPError)
     @console_ns.response(200, "Skill references", console_ns.models[SkillReferenceListResponse.__name__])
     @console_account_admission()
-    @with_session
-    def get(self, session: Session, request_context: RequestContext, skill_id: str):
+    def get(self, request_context: RequestContext, skill_id: str):
         try:
-            result = SkillManagementService(session=session).list_skill_references(
+            result = application_services().skill_reads.list_skill_references(
                 tenant_id=request_context.active_workspace_id, skill_id=skill_id
             )
             return dump_response(SkillReferenceListResponse, result)
@@ -773,10 +767,9 @@ class WorkspaceSkillVersionsApi(Resource):
     @error_responses(RelayedHTTPError)
     @console_ns.response(200, "Skill versions", console_ns.models[SkillVersionListResponse.__name__])
     @console_account_admission()
-    @with_session
-    def get(self, session: Session, request_context: RequestContext, skill_id: str):
+    def get(self, request_context: RequestContext, skill_id: str):
         try:
-            result = SkillManagementService(session=session).list_versions(
+            result = application_services().skill_reads.list_versions(
                 tenant_id=request_context.active_workspace_id, skill_id=skill_id
             )
             return dump_response(SkillVersionListResponse, result)
@@ -789,10 +782,9 @@ class WorkspaceSkillVersionApi(Resource):
     @error_responses(RelayedHTTPError)
     @console_ns.response(200, "Skill version detail", console_ns.models[SkillVersionDetailResponse.__name__])
     @console_account_admission()
-    @with_session
-    def get(self, session: Session, request_context: RequestContext, skill_id: str, version_id: str):
+    def get(self, request_context: RequestContext, skill_id: str, version_id: str):
         try:
-            result = SkillManagementService(session=session).get_version(
+            result = application_services().skill_reads.get_version(
                 tenant_id=request_context.active_workspace_id,
                 skill_id=skill_id,
                 version_id=version_id,
@@ -844,9 +836,8 @@ class WorkspaceSkillVersionApi(Resource):
 class WorkspaceAgentSkillBindingsApi(Resource):
     @console_ns.response(200, "Agent Skill bindings", console_ns.models[AgentSkillBindingsResponse.__name__])
     @console_account_admission()
-    @with_session
-    def get(self, session: Session, request_context: RequestContext, agent_id: str):
-        result = SkillManagementService(session=session).list_agent_bindings(
+    def get(self, request_context: RequestContext, agent_id: str):
+        result = application_services().skill_reads.list_agent_bindings(
             tenant_id=request_context.active_workspace_id, agent_id=agent_id
         )
         return dump_response(AgentSkillBindingsResponse, result)

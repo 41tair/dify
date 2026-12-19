@@ -229,8 +229,8 @@ class WorkflowAgentPublishService:
         snapshot_id: str,
         agent_soul: AgentSoulConfig,
     ) -> None:
+        from adapters.skill_runtime import workflow_skill_names
         from services.agent.prompt_mentions import MentionKind, parse_prompt_mentions
-        from services.skill_management_service import SkillManagementService
 
         mentions = parse_prompt_mentions(agent_soul.prompt.system_prompt)
         configured_skill_names = {item.name for item in agent_soul.config_skills if not item.is_missing}
@@ -239,8 +239,8 @@ class WorkflowAgentPublishService:
         )
         if has_unresolved_skill_ref and binding.agent_id is not None:
             configured_skill_names.update(
-                str(item["name"])
-                for item in SkillManagementService(session=session).list_runtime_agent_skills(
+                workflow_skill_names(
+                    session,
                     tenant_id=binding.tenant_id,
                     agent_id=binding.agent_id,
                     config_snapshot_id=snapshot_id,

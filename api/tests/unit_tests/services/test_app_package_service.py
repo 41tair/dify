@@ -16,8 +16,10 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
+from adapters.skills import skill_archive_codec
 from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from domain.skills import SkillVersionManifest
 from extensions.application_services.agent import build_workspace_skill_reader
 from libs.archive_writer import (
     ArchiveLimits,
@@ -41,7 +43,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import CustomizeTokenStrategy
 from models.model import IconType, Site, UploadFile
-from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion
 from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
 from repositories.agent.agent_config_repository import AgentConfigRepository
@@ -62,7 +64,6 @@ from services.dsl_content import DSL_MAX_SIZE
 from services.entities.dsl_entities import ImportStatus, make_app_dsl
 from services.errors.base import NoPermissionError
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
-from services.skill_management_service import SkillManagementService
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_upload_file, make_workflow
 
 """Workflow packages restore node-owned Agents and assets across workspaces."""
@@ -342,7 +343,7 @@ def _workspace_skills(session: Session, storage: _MemoryStorage) -> WorkspaceSki
     return WorkspaceSkillReader(
         store=AgentConfigRepository(session_factory=sessionmaker(bind=session.get_bind())),
         load_archive=lambda key: b"".join(storage.load_stream(key)),
-        codec=SkillManagementService,
+        codec=skill_archive_codec(),
     )
 
 

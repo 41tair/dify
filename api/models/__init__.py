@@ -1,3 +1,5 @@
+from domain.skills import SkillFileKind, SkillFileStorage
+
 from .account import (
     Account,
     AccountIntegrate,
@@ -249,7 +251,7 @@ from .resource_access_token import (
     ResourceAccessTokenRelation,
     ResourceAccessTokenResourceType,
 )
-from .skill import AgentSkillBinding, Skill, SkillDraftFile, SkillFileKind, SkillFileStorage, SkillVersion
+from .skill import AgentSkillBinding, Skill, SkillDraftFile, SkillVersion
 from .snippet import CustomizedSnippet, SnippetType
 from .source import DataSourceApiKeyAuthBinding, DataSourceOauthBinding
 from .task import CeleryTask, CeleryTaskSet

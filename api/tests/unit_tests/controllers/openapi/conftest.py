@@ -160,10 +160,11 @@ def admitted_bearer(
 
 @pytest.fixture(autouse=True)
 def _account_services(monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices) -> None:
-    from controllers.openapi import workspaces
+    from controllers.openapi import skills, workspaces
     from controllers.openapi.auth import bearer, loaders, requirements
 
     for module in (
+        skills,
         workspaces,
         bearer,
         loaders,

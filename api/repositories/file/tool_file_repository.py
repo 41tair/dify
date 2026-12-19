@@ -80,6 +80,12 @@ def create_tool_file(
         return _stored_tool_file(row)
 
 
+def read_tool_file_key(sessions: Callable[[], Session], *, tenant_id: str, file_id: str) -> str | None:
+    """Detach the requested key only when the ToolFile belongs to this tenant."""
+    with sessions() as session:
+        return session.scalar(select(ToolFile.file_key).where(ToolFile.tenant_id == tenant_id, ToolFile.id == file_id))
+
+
 def read_runtime_tool_file(sessions: Callable[[], Session], *, file_id: str) -> StoredToolFile | None:
     """Resolve a trusted Graphon tool ID, closing the read before the runtime opens storage."""
     with sessions() as session:

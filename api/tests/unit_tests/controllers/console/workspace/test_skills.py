@@ -34,23 +34,22 @@ from controllers.console.workspace.skills import (
     WorkspaceSkillVersionsApi,
 )
 from controllers.inner_api.plugin.skills import PublishedSkillPullApi
+from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from services.skill_management_service import (
-    DraftSkillArchive,
-    PublishedSkillArchive,
     SkillAssistAttachmentPayload,
     SkillDraftFileCheckPayload,
     SkillDraftFileOperationPayload,
     SkillDraftTreePayload,
-    SkillFileContent,
     SkillImportPayload,
     SkillManagementService,
-    SkillManagementServiceError,
     SkillMetadataPayload,
     SkillPublishPayload,
     SkillRestorePayload,
     SkillVersionUpdatePayload,
 )
+from services.skills.contracts import SkillArchive, SkillFileContent, SkillManagementServiceError
+from services.skills.reads import SkillReads
 from tests.helpers.unit.controllers.error_body import raised_error
 
 
@@ -100,9 +99,10 @@ def unwrap[ReturnT](func: Callable[..., object]) -> Callable[..., ReturnT]:
 
 
 @pytest.fixture
-def app() -> Flask:
+def app(application_service_graph: ApplicationServices) -> Flask:
     flask_app = Flask("test_workspace_skills")
     flask_app.config["TESTING"] = True
+    flask_app.extensions["application_services"] = application_service_graph
     return flask_app
 
 
@@ -210,7 +210,7 @@ def test_list_skills_uses_default_pagination_when_query_omits_page_and_limit(
 ) -> None:
     api = WorkspaceSkillsApi()
     method = unwrap(api.get)
-    service, list_skills = _recording_service("list_skills")
+    list_skills = CallRecorder()
     list_response: dict[str, object] = {
         "data": [],
         "has_more": False,
@@ -222,7 +222,7 @@ def test_list_skills_uses_default_pagination_when_query_omits_page_and_limit(
 
     with (
         app.test_request_context("/?keyword=finance&tag=ops&tag=", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "list_skills", list_skills),
     ):
         payload = method(api, request_context)
 
@@ -244,13 +244,13 @@ def test_list_skills_uses_default_pagination_when_query_omits_page_and_limit(
 def test_list_skills_passes_explicit_pagination(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillsApi()
     method = unwrap(api.get)
-    service, list_skills = _recording_service("list_skills")
+    list_skills = CallRecorder()
     list_response: dict[str, object] = {"data": [], "has_more": False, "limit": 10, "page": 2, "total": 0}
     list_skills.result = list_response
 
     with (
         app.test_request_context("/?limit=10&page=2", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "list_skills", list_skills),
     ):
         payload = method(api, request_context)
 
@@ -395,11 +395,11 @@ def test_import_skill_maps_service_error(app: Flask, request_context: RequestCon
 def test_get_skill_detail_returns_files(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillApi()
     method = unwrap(api.get)
-    service, get_skill = _recording_service("get_skill", result=_skill_detail())
+    get_skill = CallRecorder(result=_skill_detail())
 
     with (
         app.test_request_context("/", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "get_skill", get_skill),
     ):
         payload = method(api, request_context, "skill-1")
 
@@ -411,13 +411,11 @@ def test_get_skill_detail_returns_files(app: Flask, request_context: RequestCont
 def test_get_skill_detail_maps_service_error(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillApi()
     method = unwrap(api.get)
-    service, _ = _recording_service(
-        "get_skill", error=SkillManagementServiceError("skill_not_found", "skill not found", status_code=404)
-    )
+    failure = CallRecorder(error=SkillManagementServiceError("skill_not_found", "skill not found", status_code=404))
 
     with (
         app.test_request_context("/", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "get_skill", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
@@ -570,9 +568,8 @@ def test_duplicate_skill_maps_service_error(app: Flask, request_context: Request
 def test_export_skill_returns_archive_response(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillExportApi()
     method = unwrap(api.get)
-    service, export_draft_archive = _recording_service(
-        "export_draft_archive",
-        result=DraftSkillArchive(
+    export_archive = CallRecorder(
+        result=SkillArchive(
             payload=b"zip-bytes",
             mime_type="application/zip",
             filename="finance-sop.zip",
@@ -581,7 +578,7 @@ def test_export_skill_returns_archive_response(app: Flask, request_context: Requ
 
     with (
         app.test_request_context("/", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "export_archive", export_archive),
     ):
         response = method(api, request_context, "skill-1")
 
@@ -590,16 +587,13 @@ def test_export_skill_returns_archive_response(app: Flask, request_context: Requ
     assert response.headers["Content-Disposition"].startswith("attachment;")
     response.direct_passthrough = False
     assert response.get_data() == b"zip-bytes"
-    assert export_draft_archive.calls == [
-        RecordedCall(args=(), kwargs={"tenant_id": "tenant-1", "skill_id": "skill-1"})
-    ]
+    assert export_archive.calls == [RecordedCall(args=(), kwargs={"tenant_id": "tenant-1", "skill_id": "skill-1"})]
 
 
 def test_export_skill_maps_service_error(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillExportApi()
     method = unwrap(api.get)
-    service, _ = _recording_service(
-        "export_draft_archive",
+    failure = CallRecorder(
         error=SkillManagementServiceError(
             "skill_not_found",
             "skill not found",
@@ -609,7 +603,7 @@ def test_export_skill_maps_service_error(app: Flask, request_context: RequestCon
 
     with (
         app.test_request_context("/", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "export_archive", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
@@ -620,9 +614,8 @@ def test_export_skill_maps_service_error(app: Flask, request_context: RequestCon
 def test_inner_api_pulls_published_skill_archive(app: Flask) -> None:
     api = PublishedSkillPullApi()
     method = unwrap(PublishedSkillPullApi.get)
-    service, pull_published_archive = _recording_service(
-        "pull_published_archive",
-        result=PublishedSkillArchive(
+    pull_published_archive = CallRecorder(
+        result=SkillArchive(
             payload=b"zip-bytes",
             mime_type="application/zip",
             filename="finance-sop.zip",
@@ -631,7 +624,7 @@ def test_inner_api_pulls_published_skill_archive(app: Flask) -> None:
 
     with (
         app.test_request_context("/?tenant_id=tenant-1", method="GET"),
-        patch("controllers.inner_api.plugin.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "pull_published_archive", pull_published_archive),
     ):
         response = method(api, "skill-1")
 
@@ -639,9 +632,24 @@ def test_inner_api_pulls_published_skill_archive(app: Flask) -> None:
     assert response.mimetype == "application/zip"
     response.direct_passthrough = False
     assert response.get_data() == b"zip-bytes"
+    assert response.headers["Content-Disposition"] == "attachment; filename=finance-sop.zip"
     assert pull_published_archive.calls == [
         RecordedCall(args=(), kwargs={"tenant_id": "tenant-1", "skill_id": "skill-1"})
     ]
+
+
+def test_internal_pull_rejects_unpublished_skill_even_with_draft_selector(app: Flask, sqlite_session: Session) -> None:
+    """Use the real catalog to confirm query hints cannot opt the runtime into a draft."""
+    from models.skill import Skill
+
+    skill = Skill(tenant_id="tenant-1", name="private-sop", display_name="Private")
+    sqlite_session.add(skill)
+    sqlite_session.flush()
+    skill_id = skill.id
+    sqlite_session.commit()
+    with app.test_request_context("/?tenant_id=tenant-1&version_id=draft"):
+        result = unwrap(PublishedSkillPullApi.get)(PublishedSkillPullApi(), skill_id)
+    assert result == ({"code": "skill_not_published", "message": "skill is not published"}, 404)
 
 
 def test_inner_api_pull_maps_missing_tenant_to_invalid_request(app: Flask) -> None:
@@ -658,8 +666,7 @@ def test_inner_api_pull_maps_missing_tenant_to_invalid_request(app: Flask) -> No
 def test_get_agent_skill_bindings_returns_card_data(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceAgentSkillBindingsApi()
     method = unwrap(api.get)
-    service, list_agent_bindings = _recording_service(
-        "list_agent_bindings",
+    list_agent_bindings = CallRecorder(
         result={
             "agent_id": "agent-1",
             "skill_ids": ["skill-1"],
@@ -684,7 +691,7 @@ def test_get_agent_skill_bindings_returns_card_data(app: Flask, request_context:
 
     with (
         app.test_request_context("/", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "list_agent_bindings", list_agent_bindings),
     ):
         payload = method(api, request_context, "agent-1")
 
@@ -830,8 +837,7 @@ def test_replace_skill_draft_tree_validates_payload_and_returns_detail(
 def test_preview_skill_file_validates_query(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillFilePreviewApi()
     method = unwrap(api.get)
-    service, preview_file = _recording_service(
-        "preview_file",
+    preview_file = CallRecorder(
         result={
             "path": "SKILL.md",
             "mime_type": "text/markdown",
@@ -843,7 +849,7 @@ def test_preview_skill_file_validates_query(app: Flask, request_context: Request
 
     with (
         app.test_request_context("/?path=SKILL.md&version_id=version-1", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "preview_file", preview_file),
     ):
         payload = method(api, request_context, "skill-1")
 
@@ -864,8 +870,7 @@ def test_preview_skill_file_validates_query(app: Flask, request_context: Request
 def test_pull_skill_file_content_returns_download(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillFileContentApi()
     method = unwrap(api.get)
-    service, pull_file = _recording_service(
-        "pull_file",
+    pull_file = CallRecorder(
         result=SkillFileContent(
             filename="SKILL.md",
             path="SKILL.md",
@@ -879,7 +884,7 @@ def test_pull_skill_file_content_returns_download(app: Flask, request_context: R
 
     with (
         app.test_request_context("/?path=SKILL.md&download=1", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "pull_file", pull_file),
     ):
         response = method(api, request_context, "skill-1")
 
@@ -899,11 +904,11 @@ def test_pull_skill_file_content_returns_download(app: Flask, request_context: R
 def test_list_skill_tags_returns_filter_options(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillTagsApi()
     method = unwrap(api.get)
-    service, list_tags = _recording_service("list_tags", result={"data": [{"tag": "finance", "count": 2}]})
+    list_tags = CallRecorder(result={"data": [{"tag": "finance", "count": 2}]})
 
     with (
         app.test_request_context("/", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "list_tags", list_tags),
     ):
         payload = method(api, request_context)
 
@@ -997,8 +1002,7 @@ def test_restore_skill_version_validates_payload(app: Flask, request_context: Re
 def test_list_skill_references_returns_reference_data(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillReferencesApi()
     method = unwrap(api.get)
-    service, list_skill_references = _recording_service(
-        "list_skill_references",
+    list_skill_references = CallRecorder(
         result={
             "data": [
                 {
@@ -1013,7 +1017,7 @@ def test_list_skill_references_returns_reference_data(app: Flask, request_contex
 
     with (
         app.test_request_context("/", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "list_skill_references", list_skill_references),
     ):
         payload = method(api, request_context, "skill-1")
 
@@ -1026,8 +1030,7 @@ def test_list_skill_references_returns_reference_data(app: Flask, request_contex
 def test_list_skill_versions_returns_version_page(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillVersionsApi()
     method = unwrap(api.get)
-    service, list_versions = _recording_service(
-        "list_versions",
+    list_versions = CallRecorder(
         result={
             "data": [
                 {
@@ -1049,7 +1052,7 @@ def test_list_skill_versions_returns_version_page(app: Flask, request_context: R
 
     with (
         app.test_request_context("/", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "list_versions", list_versions),
     ):
         payload = method(api, request_context, "skill-1")
 
@@ -1060,7 +1063,7 @@ def test_list_skill_versions_returns_version_page(app: Flask, request_context: R
 def test_get_skill_version_returns_version_detail(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillVersionApi()
     method = unwrap(api.get)
-    service, get_version = _recording_service("get_version")
+    get_version = CallRecorder()
     version_response: dict[str, object] = {
         "id": "version-1",
         "skill_id": "skill-1",
@@ -1091,7 +1094,7 @@ def test_get_skill_version_returns_version_detail(app: Flask, request_context: R
 
     with (
         app.test_request_context("/", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "get_version", get_version),
     ):
         payload = method(api, request_context, "skill-1", "version-1")
 
@@ -1340,13 +1343,11 @@ def test_preview_skill_file_rejects_invalid_query(
 def test_preview_skill_file_maps_service_error(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillFilePreviewApi()
     method = unwrap(api.get)
-    service, _ = _recording_service(
-        "preview_file", error=SkillManagementServiceError("file_not_found", "file not found", status_code=404)
-    )
+    failure = CallRecorder(error=SkillManagementServiceError("file_not_found", "file not found", status_code=404))
 
     with (
         app.test_request_context("/?path=SKILL.md", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "preview_file", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
@@ -1371,13 +1372,11 @@ def test_pull_skill_file_content_rejects_invalid_query(
 def test_pull_skill_file_content_maps_service_error(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillFileContentApi()
     method = unwrap(api.get)
-    service, _ = _recording_service(
-        "pull_file", error=SkillManagementServiceError("file_not_found", "file not found", status_code=404)
-    )
+    failure = CallRecorder(error=SkillManagementServiceError("file_not_found", "file not found", status_code=404))
 
     with (
         app.test_request_context("/?path=SKILL.md", method="GET"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillReads, "pull_file", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
