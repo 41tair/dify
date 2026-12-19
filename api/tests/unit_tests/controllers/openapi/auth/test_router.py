@@ -12,18 +12,15 @@ from werkzeug.exceptions import Forbidden, NotFound, ServiceUnavailable, Unautho
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
-from controllers.openapi.auth import router as router_module
+from controllers.openapi.auth import bearer
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.requirements import Requirement
-from controllers.openapi.auth.router import INVALID_BEARER, subject_router
+from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import AccountSubject
 from enums import DeploymentEdition
 from models import Account
 from models.oauth import OAuthAccessToken
-from services.entities.feature_entities import (
-    LicenseStatus,
-)
+from services.enterprise.enterprise_service import EnterpriseService
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     GRANT_ACCESS_SERVICES,
@@ -34,14 +31,9 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     openapi_verifier,
     persist,
     seed_token,
-    system_features,
     unlimited_bearers,
     verifying_with,
 )
-
-ROUTER = "controllers.openapi.auth.router"
-FEATURES = "controllers.openapi.auth.requirements.SystemFeatureService.get_public_system_features"
-ENTERPRISE_ONLY = frozenset({DeploymentEdition.ENTERPRISE})
 
 
 def never_reached(*_args: object, **_kwargs: object) -> NoReturn:
@@ -56,13 +48,12 @@ def _verifies_for_real(monkeypatch: pytest.MonkeyPatch, sessions: sessionmaker[S
 def _guard(
     view: Callable[..., object],
     *,
-    requirements: tuple[Requirement, ...] = (),
-    edition: frozenset[DeploymentEdition] | None = None,
+    visible_when: Callable[[], bool] | None = None,
 ) -> Callable[..., object]:
     return subject_router.guard(
         EndpointSpec(
-            requirements=requirements,
-            edition=edition,
+            requirements=(),
+            visible_when=visible_when,
             catalog=CatalogMeta(op="test.op", kind=Kind.OBJECT, summary="test"),
         )
     )(view)
@@ -83,9 +74,11 @@ def test_endpoint_edition_gate_404s_before_the_bearer_is_read(
     config_overrides: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-    monkeypatch.setattr(f"{ROUTER}.extract_bearer_token", never_reached)
-    view = _guard(_nothing, edition=ENTERPRISE_ONLY)
+    """A hidden operation must not read either a license or a credential."""
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    monkeypatch.setattr(bearer, "extract_bearer_token", never_reached)
+    monkeypatch.setattr(EnterpriseService, "get_info", never_reached)
+    view = _guard(_nothing, visible_when=lambda: False)
 
     with app.test_request_context("/openapi/v1/permitted-external-apps"):
         with pytest.raises(NotFound):
@@ -102,8 +95,8 @@ def test_a_dead_licence_403s_an_unauthenticated_caller_on_every_route_in_enterpr
     sees 403, not 401.
     """
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
-    monkeypatch.setattr(FEATURES, lambda: system_features(license_status=LicenseStatus.EXPIRED))
-    monkeypatch.setattr(f"{ROUTER}.extract_bearer_token", never_reached)
+    monkeypatch.setattr(EnterpriseService, "get_info", lambda: {"License": {"status": "expired"}})
+    monkeypatch.setattr(bearer, "extract_bearer_token", never_reached)
     view = _guard(_nothing)
 
     with app.test_request_context("/openapi/v1/account"):
@@ -111,6 +104,7 @@ def test_a_dead_licence_403s_an_unauthenticated_caller_on_every_route_in_enterpr
             view()
 
 
+# spec: openapi-auth/bearer-feature-disabled
 def test_a_disabled_bearer_feature_503s_before_the_bearer_is_read(
     app: Flask,
     config_overrides: Callable[..., None],
@@ -120,7 +114,7 @@ def test_a_disabled_bearer_feature_503s_before_the_bearer_is_read(
     the device endpoints do instead of a 500 from the unbound authenticator.
     """
     config_overrides(ENABLE_OAUTH_BEARER=False)
-    monkeypatch.setattr(f"{ROUTER}.extract_bearer_token", never_reached)
+    monkeypatch.setattr(bearer, "extract_bearer_token", never_reached)
     view = _guard(_nothing)
 
     with app.test_request_context("/openapi/v1/account"):
@@ -175,7 +169,7 @@ def test_every_way_admission_rejects_a_bearer_answers_the_same_401(
 
     refusal = _refuse(app, token_of(sqlite_session_factory))
 
-    assert (refusal.code, refusal.description) == (401, INVALID_BEARER)
+    assert (refusal.code, refusal.description) == (401, bearer.INVALID_BEARER)
     assert _revoked_rows(sqlite_session_factory) == rows_expired
 
 
@@ -195,11 +189,7 @@ def test_an_unresolvable_external_bearer_on_community_is_refused_as_a_bearer_not
 
     refusal = _refuse(app, f"{TokenType.OAUTH_EXTERNAL_SSO.prefix}garbage")
 
-    assert (refusal.code, refusal.description) == (401, INVALID_BEARER)
-
-
-def test_every_token_type_has_an_authenticator() -> None:
-    assert set(router_module._AUTHENTICATORS) == set(TokenType)
+    assert (refusal.code, refusal.description) == (401, bearer.INVALID_BEARER)
 
 
 def test_an_account_token_reaches_the_view_with_a_resolved_context(

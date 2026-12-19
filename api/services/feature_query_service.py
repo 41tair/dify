@@ -25,6 +25,10 @@ class FeatureQueryGateway(Protocol):
 
     def get_public_system_features(self) -> SystemFeatureModel: ...
 
+    def get_license_status(self) -> LicenseStatus:
+        """Read the deployment status only. Return NONE when licensing does not apply."""
+        ...
+
     def get_license(self) -> LicenseModel: ...
 
 
@@ -62,6 +66,17 @@ class FeatureQueryService:
     def get_license(self) -> LicenseModel:
         return self._features.get_license()
 
+    def allows_openapi_bearer(self) -> bool:
+        """Check the deployment before reading a credential, propagating license lookup failures.
+
+        Ordinary operations and MCP allow NONE. Device SSO requires a confirmed active or expiring license.
+        """
+        return self._features.get_license_status() not in {
+            LicenseStatus.INACTIVE,
+            LicenseStatus.EXPIRED,
+            LicenseStatus.LOST,
+        }
+
     def has_valid_enterprise_license(self) -> bool:
-        status = self._features.get_public_system_features().license.status
-        return status in _VALID_ENTERPRISE_LICENSE_STATUSES
+        """Admit device SSO only with a confirmed valid license. Propagate status lookup failures."""
+        return self._features.get_license_status() in _VALID_ENTERPRISE_LICENSE_STATUSES

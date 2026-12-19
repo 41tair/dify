@@ -457,7 +457,7 @@ def test_with_the_header_a_message_app_answers_job_not_supported_and_nothing_run
 def _private_enterprise_app(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]) -> None:
     """An enterprise app whose web access is private and which this caller may not open as a web app."""
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
-    monkeypatch.setattr("controllers.openapi.auth.router.assert_license_valid", lambda: None)
+    monkeypatch.setattr(EnterpriseService, "get_info", lambda: {})
     monkeypatch.setattr(
         "controllers.openapi.auth.requirements.SystemFeatureService.get_public_system_features",
         lambda: SystemFeatureModel(

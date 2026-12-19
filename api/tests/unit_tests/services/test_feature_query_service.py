@@ -1,9 +1,11 @@
+from collections.abc import Callable
 from unittest.mock import create_autospec
 
 import pytest
 
 from enums import DeploymentEdition
 from machinery.context import RequestContext
+from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.feature_entities import (
     FeatureModel,
     LicenseModel,
@@ -12,6 +14,7 @@ from services.entities.feature_entities import (
     VectorSpaceLimitationModel,
 )
 from services.feature_query_service import FeatureQueryGateway, FeatureQueryService
+from services.feature_service_gateway import FeatureServiceGateway
 
 
 def _request_context() -> RequestContext:
@@ -74,21 +77,28 @@ def test_workspace_id_queries_delegate_without_request_context() -> None:
 
 
 @pytest.mark.parametrize(
-    ("status", "expected"),
+    ("status", "operations", "device_sso"),
     [
-        (LicenseStatus.ACTIVE, True),
-        (LicenseStatus.EXPIRING, True),
-        (LicenseStatus.INACTIVE, False),
-        (LicenseStatus.EXPIRED, False),
+        (LicenseStatus.NONE, True, False),
+        (LicenseStatus.ACTIVE, True, True),
+        (LicenseStatus.EXPIRING, True, True),
+        (LicenseStatus.INACTIVE, False, False),
+        (LicenseStatus.EXPIRED, False, False),
+        (LicenseStatus.LOST, False, False),
     ],
 )
-def test_enterprise_license_admission(status: LicenseStatus, expected: bool) -> None:
-    gateway = create_autospec(FeatureQueryGateway, instance=True, spec_set=True)
-    gateway.get_public_system_features.return_value = SystemFeatureModel(
-        agent_tracing_api_collection_enabled=False,
-        deployment_edition=DeploymentEdition.ENTERPRISE,
-        license={"status": status},
-    )
-    service = FeatureQueryService(features=gateway, app_dsl_version="0.7.0")
+def test_openapi_license_admission(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    status: LicenseStatus,
+    operations: bool,
+    device_sso: bool,
+) -> None:
+    """Ordinary bearer admission and device SSO differ only when there is no license."""
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    info = {} if status == LicenseStatus.NONE else {"License": {"status": status.value}}
+    monkeypatch.setattr(EnterpriseService, "get_info", lambda: info)
+    service = FeatureQueryService(features=FeatureServiceGateway(), app_dsl_version="0.7.0")
 
-    assert service.has_valid_enterprise_license() is expected
+    assert service.allows_openapi_bearer() is operations
+    assert service.has_valid_enterprise_license() is device_sso

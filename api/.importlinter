@@ -976,12 +976,16 @@ type = forbidden
 source_modules =
     services.feature_query_service
 forbidden_modules =
+    celery
+    configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:data-source-oauth-service-boundary]
@@ -3228,6 +3232,27 @@ forbidden_modules =
     sqlalchemy
 # The composition root (extensions.ext_application_services) wires repositories,
 # so only direct imports are checked here.
+allow_indirect_imports = True
+
+[importlinter:contract:openapi-admission-transport-boundary]
+name = OpenAPI catalog and bearer admission stay independent of configuration and persistence
+type = forbidden
+source_modules =
+    controllers.openapi._catalog
+    controllers.openapi.apps_permitted_external
+    controllers.openapi.auth.bearer
+    controllers.openapi.auth.spec
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers.common.session
+    core
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+    tasks
 allow_indirect_imports = True
 
 [importlinter:contract:openapi-auth-transport-boundary]

@@ -298,6 +298,11 @@ class FeatureService:
         return vector_space
 
     @staticmethod
+    def has_app_subscription_limits() -> bool:
+        """Return whether app creation needs a workspace subscription check, without loading a workspace."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+
+    @staticmethod
     def has_knowledge_subscription_limits(*, deployment_edition: DeploymentEdition | None = None) -> bool:
         """Whether knowledge writes are subject to workspace subscription limits."""
         return (deployment_edition or dify_config.DEPLOYMENT_EDITION) == DeploymentEdition.CLOUD

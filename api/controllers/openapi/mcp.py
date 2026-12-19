@@ -1,7 +1,7 @@
 """POST /openapi/v1/mcp: the MCP endpoint, one JSON-RPC message per request, JSON replies, no sessions.
 
 The route is not an operation: it has no ``@endpoint`` and is not in the catalog. It holds no login
-code. ``initialize`` and ``tools/list`` run the router's ``admit_bearer``, the step every operation
+code. ``initialize`` and ``tools/list`` run the shared ``admit_bearer``, the step every operation
 starts with; ``tools/call`` runs the named operation, which authenticates once; ``ping`` and
 notifications do not authenticate.
 """
@@ -40,8 +40,8 @@ from controllers.openapi._mcp_tools import (
     run_tool,
     tool_list,
 )
+from controllers.openapi.auth.bearer import admit_bearer
 from controllers.openapi.auth.grant_access import openapi_challenge
-from controllers.openapi.auth.router import admit_bearer
 from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
 from libs.token import extract_bearer_token

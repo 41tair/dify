@@ -10,7 +10,6 @@ from flask_login import user_logged_in
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
 
-from configs import dify_config
 from controllers.openapi._catalog import CATALOG_HEADER, current_catalog
 from controllers.openapi._errors import CatalogStale
 from controllers.openapi.auth.context import Context
@@ -26,10 +25,10 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.resource_access import CheckResourceAccess
 from controllers.openapi.auth.spec import EndpointSpec
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
-from enums import DeploymentEdition
 from machinery.context import AppRequestContext
 from models.account import Account
 from models.model import EndUser
+from services.system_feature_service import SystemFeatureService
 
 _PIPELINES: dict[type[Subject], Pipeline] = {}
 
@@ -132,7 +131,8 @@ class _RequiresEnterprise(Requirement):
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
+        """Reject authenticated external subjects with 403 when the deployment lacks external SSO."""
+        if not SystemFeatureService.supports_openapi_external_sso():
             raise Forbidden("external_sso_requires_ee")
 
 

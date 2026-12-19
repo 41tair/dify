@@ -129,7 +129,7 @@ def resource_fixture(
     )
     with (
         patch("controllers.openapi.auth.resource_access.application_services", lambda: admission),
-        patch("controllers.openapi.auth.router.enforce_bearer_rate_limit", _skipped),
+        patch("controllers.openapi.auth.bearer.enforce_bearer_rate_limit", _skipped),
         patch(
             "controllers.openapi.auth.subjects.application_services",
             lambda: _CallerServices(app_scoped_end_users=_EndUserCommands(commands=end_users)),

@@ -3,14 +3,13 @@
 import hashlib
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 from flask import Flask
 from flask_restx.model import ModelBase
 from jsonschema import Draft202012Validator
 
-from configs import dify_config
 from controllers.common.fields import EventStreamResponse
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import (
@@ -26,6 +25,8 @@ from controllers.openapi._catalog import (
 from controllers.openapi._errors import OpenApiErrorCode
 from controllers.openapi._models import Hinted
 from controllers.openapi.auth.spec import Effect, EndpointSpec, Kind, spec_of
+from enums import DeploymentEdition
+from services.enterprise.enterprise_service import EnterpriseService
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
 OP_ID_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
@@ -79,6 +80,47 @@ def _walk(
             yield from _walk(alt, path, depth)
 
 
+@pytest.mark.parametrize(
+    ("edition", "expected_status"),
+    [(DeploymentEdition.COMMUNITY, 404), (DeploymentEdition.CLOUD, 404), (DeploymentEdition.ENTERPRISE, 403)],
+)
+# spec: openapi-operation-catalog/inclusion-and-exclusion
+# spec: openapi-endpoint-design/edition-disabled-operation-is-absent-not-forbidden
+# spec: openapi-endpoint-design/guard-order
+def test_external_routes_and_catalog_share_visibility_before_license_and_bearer(
+    openapi_app: Flask,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    edition: DeploymentEdition,
+    expected_status: int,
+) -> None:
+    """With a dead license and bearer disabled, only visible routes consult the license."""
+    config_overrides(DEPLOYMENT_EDITION=edition, ENABLE_OAUTH_BEARER=False)
+    reads: list[str] = []
+
+    def expired_license() -> dict[str, object]:
+        reads.append("license")
+        return {"License": {"status": "expired"}}
+
+    monkeypatch.setattr(EnterpriseService, "get_info", expired_license)
+    client = openapi_app.test_client()
+    catalog = client.get(CATALOG_PATH)
+    assert catalog.status_code == 200
+    assert reads == []
+    ops = catalog.get_json()["ops"]
+    for op, path in (
+        ("get.console_app.external", "/openapi/v1/permitted-external-apps"),
+        ("describe.console_app.external", "/openapi/v1/permitted-external-apps/app"),
+    ):
+        assert (op in ops) is (edition == DeploymentEdition.ENTERPRISE)
+        response = client.get(path)
+        assert response.status_code == expected_status
+        assert response.headers[CATALOG_HEADER] == catalog.headers[CATALOG_HEADER]
+        if expected_status == 403:
+            assert response.get_json()["message"] == "license_invalid"
+    assert reads == (["license", "license"] if edition == DeploymentEdition.ENTERPRISE else [])
+
+
 def test_every_guarded_route_declares_catalog_meta_once(app: Flask, ops: dict[str, CatalogOp]) -> None:
     seen: dict[str, str] = {}
     streaming: set[str] = set()
@@ -93,8 +135,7 @@ def test_every_guarded_route_declares_catalog_meta_once(app: Flask, ops: dict[st
         assert meta.summary.strip(), meta.op
         assert meta.op not in seen, f"{meta.op} declared twice: {seen[meta.op]} and {verb} {rule.rule}"
         seen[meta.op] = f"{verb} {rule.rule}"
-        admitted = spec.edition is None or dify_config.DEPLOYMENT_EDITION in spec.edition
-        assert (meta.op in ops) is admitted, meta.op
+        assert (meta.op in ops) is spec.is_visible(), meta.op
         if EventStreamResponse.__name__ in _response_model_names(fn):
             streaming.add(meta.op)
             assert meta.kind is Kind.SSE, meta.op

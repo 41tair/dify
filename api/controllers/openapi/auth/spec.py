@@ -8,7 +8,7 @@ still described in one place while each reader has its own object.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal
@@ -18,7 +18,6 @@ from pydantic import BaseModel
 from constants.oauth_bearer import Scope, TokenType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi.auth.requirements import Requirement
-from enums import DeploymentEdition
 
 type AdmissionContext = Literal["orm", "workspace", "app"]
 
@@ -99,10 +98,9 @@ class CatalogMeta:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class EndpointSpec:
-    """`edition` is the endpoint-level gate — a 404 raised before any bearer
-    is read, because the route is not exposed on this edition at all. It is
-    not `ExternalSsoPipeline`'s own gate, which 403s a token kind after
-    authentication.
+    """`visible_when` is a deployment capability shared by the catalog and the router.
+    It must be stable for the lifetime of the catalog and independent of the
+    caller and license. The external subject check runs separately after authentication.
 
     `mcp` is false for an operation the MCP tools must not offer: no token kind sees it there, while the
     catalog and difyctl still list it.
@@ -119,7 +117,7 @@ class EndpointSpec:
 
     requirements: tuple[Requirement, ...]
     catalog: CatalogMeta
-    edition: frozenset[DeploymentEdition] | None = None
+    visible_when: Callable[[], bool] | None = None
     context: AdmissionContext | None = "orm"
     pat_policy: PersonalAccessTokenPolicy | None = None
     mcp: bool = True
@@ -130,12 +128,9 @@ class EndpointSpec:
         needed = (self.catalog.effect_for(method).scope, self.grant_scope)
         return frozenset(scope for scope in needed if scope is not None)
 
-    def allows(self, edition: DeploymentEdition) -> bool:
-        """Whether this deployment exposes the route at all. `edition is None`
-        means every edition does. The router turns a `False` into a 404 and the
-        catalog leaves the op out, so both read the gate from here.
-        """
-        return self.edition is None or edition in self.edition
+    def is_visible(self) -> bool:
+        """Evaluate the declared capability without request state. An omitted gate exposes the route everywhere."""
+        return self.visible_when is None or self.visible_when()
 
     def admits(self, token_type: TokenType) -> bool:
         """Whether a token of this kind can ever reach the handler: the PAT policy admits it and so does every
