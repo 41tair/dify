@@ -48,7 +48,12 @@ class TestFileApi:
             "file2": (BytesIO(b"b"), "b.txt"),
         }
         with app.test_request_context("/files/upload", method="POST", data=data, content_type="multipart/form-data"):
-            # Now has "file" key but len(request.files) > 1
+            with pytest.raises(TooManyFilesError):
+                FileApi().post(passport_app(AppMode.CHAT), passport_user())
+
+    def test_repeated_file_field_is_not_a_single_upload(self, app: Flask) -> None:
+        data = {"file": [(BytesIO(b"a"), "a.txt"), (BytesIO(b"b"), "b.txt")]}
+        with app.test_request_context("/files/upload", method="POST", data=data, content_type="multipart/form-data"):
             with pytest.raises(TooManyFilesError):
                 FileApi().post(passport_app(AppMode.CHAT), passport_user())
 
