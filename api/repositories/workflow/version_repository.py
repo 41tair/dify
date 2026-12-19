@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from libs.datetime_utils import naive_utc_now
@@ -15,17 +15,16 @@ from services.errors.workflow_service import DraftWorkflowDeletionError, Workflo
 from services.workflow.reference import WorkflowRef
 
 
-def find_draft_workflow(session: Session, *, tenant_id: str, app_id: str, for_update: bool = False) -> Workflow | None:
-    """Read an owned draft. Writers lock and refresh any cached row before staging changes."""
-    stmt = (
-        select(Workflow)
-        .where(
-            Workflow.tenant_id == tenant_id,
-            Workflow.app_id == app_id,
-            Workflow.version == Workflow.VERSION_DRAFT,
-        )
-        .limit(1)
+def draft_query(*, tenant_id: str, app_id: str) -> Select[tuple[Workflow]]:
+    """Scope draft, identifier and existence reads to the same owner without adding locks or loading rows."""
+    return select(Workflow).where(
+        Workflow.tenant_id == tenant_id, Workflow.app_id == app_id, Workflow.version == Workflow.VERSION_DRAFT
     )
+
+
+def find_draft_workflow(session: Session, *, tenant_id: str, app_id: str, for_update: bool = False) -> Workflow | None:
+    """Read an owned draft. Writers lock and refresh cached state without flushing stale local edits."""
+    stmt = draft_query(tenant_id=tenant_id, app_id=app_id).limit(1)
     if for_update:
         stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
     return session.scalar(stmt)

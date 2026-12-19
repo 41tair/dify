@@ -40,18 +40,28 @@ def require_version_app(session: Session, scope: AppRequestContext, *, lock: boo
     return app
 
 
-def _editor_versions(session: Session, rows: Sequence[Workflow]) -> list[EditorVersion]:
-    """Batch account details for a single app page. Preserve its app-wide tool flag and mask secrets at source."""
-    if not rows:
-        return []
-    ids = {uid for row in rows for uid in (row.created_by, row.updated_by) if uid}
-    authors = {
+def workflow_authors(session: Session, ids: set[str]) -> dict[str, VersionAuthor]:
+    """Batch only the three visible account columns for already scoped workflow and run rows."""
+    if not ids:
+        return {}
+    return {
         uid: VersionAuthor(uid, name, email)
         for uid, name, email in session.execute(
             select(Account.id, Account.name, Account.email).where(Account.id.in_(ids))
         )
     }
-    tool_published = rows[0].get_tool_published(session)
+
+
+def editor_versions(session: Session, rows: Sequence[Workflow]) -> list[EditorVersion]:
+    """Batch account details for a single app page. Preserve its app-wide tool flag and mask secrets at source."""
+    if not rows:
+        return []
+    owner = rows[0]
+    if any((row.tenant_id, row.app_id) != (owner.tenant_id, owner.app_id) for row in rows):
+        raise ValueError("Editor versions must belong to the same app")
+    ids = {uid for row in rows for uid in (row.created_by, row.updated_by) if uid}
+    authors = workflow_authors(session, ids)
+    tool_published = owner.get_tool_published(session)
     return [
         EditorVersion(
             id=row.id,
@@ -87,7 +97,7 @@ class AppVersionRepository:
         """Materialize the editor view before closing the session, or return None when unpublished."""
         with self.sessions() as session:
             row = active_version(session, require_version_app(session, app))
-            return _editor_versions(session, [row])[0] if row else None
+            return editor_versions(session, [row])[0] if row else None
 
     def editor_history(self, app: AppRequestContext, query: VersionQuery) -> tuple[list[EditorVersion], bool]:
         """Page a visible app's versions, preserving draft-first ordering and the admitted author filter."""
@@ -100,7 +110,7 @@ class AppVersionRepository:
                 user_id=query.user_id,
                 named_only=query.named_only,
             )
-            return _editor_versions(session, rows), more
+            return editor_versions(session, rows), more
 
     def published_history(self, app: AppRequestContext, query: VersionQuery) -> tuple[list[VersionSummary], bool]:
         """Read only published summaries. Avoid loading any editor variables or author details."""

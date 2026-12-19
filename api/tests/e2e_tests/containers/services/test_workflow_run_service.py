@@ -8,6 +8,7 @@ from faker import Faker
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.workflow.run_history import WorkflowRunHistory
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowNodeExecutionStatus
 from machinery.context import RequestContext
@@ -21,7 +22,6 @@ from models.workflow import WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from repositories.workflow.run_queries import WorkflowRunQueries
 from services.app_service import AppService, CreateAppParams
 from services.rbac.contracts import AdmissionDecision
 from services.workflow_run_service import WorkflowRunService
@@ -41,7 +41,7 @@ class TestWorkflowRunService:
         return WorkflowRunService(
             source_access=lambda *_: AdmissionDecision.ALLOWED,
             app_web_url="",
-            queries=WorkflowRunQueries(
+            queries=WorkflowRunHistory(
                 workflow_runs=workflow_runs,
                 session_factory=session_factory,
                 node_executions=WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(

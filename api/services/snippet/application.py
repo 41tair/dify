@@ -8,8 +8,9 @@ from typing import Any, Protocol
 from enums.app import AppMode
 from machinery.context import RequestContext
 from services.snippet.policy import validate_snippet_graph_forbidden_nodes
-from services.workflow.draft_contracts import DraftReceipt, WorkflowSnapshot
+from services.workflow.draft_contracts import DraftReceipt
 from services.workflow.run_queries import WorkflowNodeExecutionTrace
+from services.workflow.version_contracts import EditorVersion
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +46,7 @@ class NewSnippet:
 
 @dataclass(frozen=True, slots=True)
 class Version:
-    workflow: WorkflowSnapshot
+    workflow: EditorVersion
     input_fields: list[dict[str, Any]]
 
 

@@ -1,18 +1,13 @@
 """Short-lived workflow run reads over the existing SQL and configurable node repositories."""
 
-import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-import contexts
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from enums.creator import CreatorUserRole
 from enums.invocation import WorkflowRunTriggeredFrom
-from graphon.enums import WorkflowExecutionStatus
 from machinery.context import AppRequestContext
 from models.account import Account
 from models.model import EndUser
@@ -22,7 +17,11 @@ from repositories.conversation_access import may_read_conversation_run, original
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
-from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from repositories.sqlalchemy_api_workflow_run_repository import (
+    DifyAPISQLAlchemyWorkflowRunRepository,
+    WorkflowRunPauseRecord,
+)
+from repositories.workflow.app_versions import workflow_authors
 from repositories.workflow.scoped_executions import scoped_workflow_run
 from services.entities.passport_entities import WebPassportEndUser
 from services.workflow.run_queries import (
@@ -30,13 +29,9 @@ from services.workflow.run_queries import (
     RunPage,
     SentExternalCancellation,
     WorkflowNodeExecutionSnapshot,
-    WorkflowNodeExecutionTrace,
-    WorkflowRunPauseDetails,
-    WorkflowRunPausedNode,
     WorkflowRunSnapshot,
 )
-from services.workflow_node_execution_trace_service import assemble_workflow_node_execution_traces
-from services.workflow_pause_service import load_workflow_pause_snapshot
+from services.workflow.version_contracts import VersionAuthor
 
 
 def _snapshot(row: WorkflowRun) -> WorkflowRunSnapshot:
@@ -67,12 +62,12 @@ def _snapshot(row: WorkflowRun) -> WorkflowRunSnapshot:
     )
 
 
-def _account(account: Account | None) -> dict[str, Any] | None:
+def creator_record(account: Account | VersionAuthor | None) -> dict[str, Any] | None:
     """Expose only the creator fields used by public run and trace responses."""
     return {"id": account.id, "name": account.name, "email": account.email} if account is not None else None
 
 
-def _user(user: EndUser | None) -> dict[str, Any] | None:
+def end_user_record(user: EndUser | None) -> dict[str, Any] | None:
     """Copy a resolved end user without retaining a database row."""
     return (
         {"id": user.id, "type": user.type, "is_anonymous": user.is_anonymous, "session_id": user.session_id}
@@ -130,17 +125,25 @@ class WorkflowRunQueries:
                 session, app_id=run.app_id, user=actor, run_id=run.id, original_end_user_id=run.created_by
             )
 
-    def event_creator(self, run: WorkflowRunSnapshot) -> Mapping[str, object]:
-        """For an authorized finish event, return only original creator fields, even after a conversation transfer."""
+    def _creator(self, run: WorkflowRunSnapshot) -> Mapping[str, Any] | None:
+        """Look up the original creator inside the run scope without exposing another app's end user."""
+        if run.created_by_role not in (CreatorUserRole.ACCOUNT, CreatorUserRole.END_USER):
+            return None
         with self._session_factory() as session:
             if run.created_by_role == CreatorUserRole.ACCOUNT:
-                return _account(session.get(Account, run.created_by)) or {"id": run.created_by}
-            creator = original_run_creator(
-                session, tenant_id=run.tenant_id, app_id=run.app_id, end_user_id=run.created_by
+                return creator_record(workflow_authors(session, {run.created_by}).get(run.created_by))
+            return end_user_record(
+                original_run_creator(session, tenant_id=run.tenant_id, app_id=run.app_id, end_user_id=run.created_by)
             )
-            if creator is None:
-                return {"id": run.created_by}
-            return {"id": creator.id, "user": creator.session_id}
+
+    def event_creator(self, run: WorkflowRunSnapshot) -> Mapping[str, object]:
+        """For an authorized finish event, return only original creator fields, even after a conversation transfer."""
+        creator = self._creator(run)
+        if creator is None:
+            return {"id": run.created_by}
+        if run.created_by_role == CreatorUserRole.ACCOUNT:
+            return creator
+        return {"id": creator["id"], "user": creator["session_id"]}
 
     def replay_nodes(self, run: WorkflowRunSnapshot) -> Sequence[WorkflowNodeExecutionSnapshot]:
         """Use the authorized run's persisted workflow and source to select replayable executions."""
@@ -151,12 +154,11 @@ class WorkflowRunQueries:
         run = self.run(scope, run_id)
         if run is None:
             return None
-        with self._session_factory() as session:
-            if run.created_by_role == CreatorUserRole.ACCOUNT:
-                return replace(run, created_by_account=_account(session.get(Account, run.created_by)))
-            if run.created_by_role == CreatorUserRole.END_USER:
-                return replace(run, created_by_end_user=_user(session.get(EndUser, run.created_by)))
-            return run
+        if run.created_by_role == CreatorUserRole.ACCOUNT:
+            return replace(run, created_by_account=self._creator(run))
+        if run.created_by_role == CreatorUserRole.END_USER:
+            return replace(run, created_by_end_user=self._creator(run))
+        return run
 
     def page(
         self,
@@ -183,8 +185,7 @@ class WorkflowRunQueries:
         if account_ids:
             with self._session_factory() as session:
                 accounts = {
-                    account.id: _account(account)
-                    for account in session.scalars(select(Account).where(Account.id.in_(account_ids)))
+                    uid: creator_record(account) for uid, account in workflow_authors(session, account_ids).items()
                 }
         messages = (
             self._workflow_runs.get_message_refs(app_id=scope.app_id, workflow_run_ids=[row.id for row in rows])
@@ -230,75 +231,20 @@ class WorkflowRunQueries:
                 session, tenant_id=scope.tenant_id, app_id=scope.app_id, run_id=run_id
             )
 
-    def traces(
-        self, scope: AppRequestContext, run_id: str, *, parent_id: str | None
-    ) -> list[WorkflowNodeExecutionTrace]:
-        """Read an admitted root run or one of its tool invocations and detach all public creator facts."""
-        contexts.plugin_tool_providers.set({})
-        contexts.plugin_tool_providers_lock.set(threading.Lock())
-        if parent_id is None:
-            rows = self._node_executions.get_executions_by_workflow_run(
-                tenant_id=scope.tenant_id, app_id=scope.app_id, workflow_run_id=run_id
-            )
-        else:
-            rows = self._node_executions.get_workflow_tool_executions(
-                tenant_id=scope.tenant_id, workflow_run_id=run_id, parent_node_execution_id=parent_id
-            )
-        with self._session_factory() as session:
-            traces = assemble_workflow_node_execution_traces(rows, self._node_executions, session=session)
-            for trace in traces:
-                detach_trace_owners(trace)
-        return traces
-
     def cancellations(self, scope: AppRequestContext, run_id: str) -> Mapping[str, SentExternalCancellation]:
         """Read cancellation evidence only for the visible stopped run."""
         return self._workflow_runs.get_sent_external_cancellations(
             tenant_id=scope.tenant_id, app_id=scope.app_id, run_id=run_id
         )
 
-    def pause(self, workspace_id: str, run_id: str) -> WorkflowRunPauseDetails | None:
-        """Resolve an active checkpoint outside the run lookup transaction, preserving v1 and v2 form ownership."""
+    def pause_record(self, workspace_id: str, run_id: str) -> WorkflowRunPauseRecord | None:
+        """Release the workspace read before the caller opens a checkpoint or resolves pending forms."""
         with self._session_factory() as session:
-            pause_record = self._workflow_runs.get_pause_record(
-                session,
-                workspace_id=workspace_id,
-                workflow_run_id=run_id,
-            )
-        if pause_record is None:
-            return None
-        if pause_record.status != WorkflowExecutionStatus.PAUSED or pause_record.pause is None:
-            return WorkflowRunPauseDetails(paused_at=None, paused_nodes=())
+            return self._workflow_runs.get_pause_record(session, workspace_id=workspace_id, workflow_run_id=run_id)
 
-        snapshot = load_workflow_pause_snapshot(pause_record.pause, session_factory=self._session_factory)
-        human_input_reasons: list[HumanInputRequired] = []
-        for reason in snapshot.reasons:
-            if not isinstance(reason, HumanInputRequired):
-                raise NotImplementedError(f"Pause details do not support {type(reason).__name__}")
-            human_input_reasons.append(reason)
-
-        legacy_form_ids = [reason.form_id for reason in human_input_reasons if reason.form_version == "1"]
-        form_tokens: dict[str, str] = {}
-        if legacy_form_ids:
-            with self._session_factory() as session:
-                form_tokens = self._workflow_runs.get_legacy_form_tokens(session, form_ids=legacy_form_ids)
-        form_tokens.update(
-            {
-                form_id: prepared.form_token.get_secret_value()
-                for form_id, prepared in snapshot.v2_forms.items()
-                if prepared.form_token is not None
-            }
-        )
-
-        return WorkflowRunPauseDetails(
-            paused_at=pause_record.pause.paused_at,
-            paused_nodes=tuple(
-                WorkflowRunPausedNode(
-                    node_id=reason.node_id,
-                    node_title=reason.node_title,
-                    form_id=reason.form_id,
-                    form_version=reason.form_version,
-                    form_token=form_tokens.get(reason.form_id),
-                )
-                for reason in human_input_reasons
-            ),
-        )
+    def legacy_form_tokens(self, form_ids: Sequence[str]) -> dict[str, str]:
+        """Read only checkpoint-confirmed V1 forms. A V2-only run needs no legacy session."""
+        if not form_ids:
+            return {}
+        with self._session_factory() as session:
+            return self._workflow_runs.get_legacy_form_tokens(session, form_ids=form_ids)

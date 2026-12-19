@@ -1972,13 +1972,13 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
             ),
         ],
     )
-    from repositories.workflow.run_queries import WorkflowRunQueries
+    from adapters.workflow.run_history import WorkflowRunHistory
     from services.rbac.contracts import AdmissionDecision
 
     service = WorkflowRunService(
         source_access=lambda *_: AdmissionDecision.ALLOWED,
         app_web_url="",
-        queries=WorkflowRunQueries(
+        queries=WorkflowRunHistory(
             workflow_runs=repository,
             node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(context.sessions),
             session_factory=context.sessions,
@@ -2019,13 +2019,13 @@ def test_console_pause_details_do_not_fall_back_when_checkpoint_is_invalid(
     monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.load", lambda _key: state.encode())
     repository = DifyAPISQLAlchemyWorkflowRunRepository(context.sessions)
     repository.create_workflow_pause(workflow_run_id=_RUN, state_owner_user_id=_ACCOUNT, state=state, pause_reasons=[])
-    from repositories.workflow.run_queries import WorkflowRunQueries
+    from adapters.workflow.run_history import WorkflowRunHistory
     from services.rbac.contracts import AdmissionDecision
 
     service = WorkflowRunService(
         source_access=lambda *_: AdmissionDecision.ALLOWED,
         app_web_url="",
-        queries=WorkflowRunQueries(
+        queries=WorkflowRunHistory(
             workflow_runs=repository,
             node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(context.sessions),
             session_factory=context.sessions,

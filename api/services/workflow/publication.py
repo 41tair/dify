@@ -7,7 +7,6 @@ from typing import Protocol
 from enums import WorkflowKind
 from machinery.context import AppRequestContext, RequestContext
 from services.workflow.draft import WorkflowDraftService
-from services.workflow.draft_contracts import WorkflowSnapshot
 from services.workflow.publication_contracts import (
     ConvertedApp,
     ConvertedVersion,
@@ -16,6 +15,7 @@ from services.workflow.publication_contracts import (
     PublishVersion,
     WorkflowPublishEntitlement,
 )
+from services.workflow.version_contracts import EditorVersion
 
 
 class PublicationStore(Protocol):
@@ -44,7 +44,7 @@ class PublicationStore(Protocol):
 
     def update(
         self, app: AppRequestContext, account_id: str, workflow_id: str, fields: dict[str, str]
-    ) -> WorkflowSnapshot:
+    ) -> EditorVersion:
         """Write editable metadata on a scoped version or raise WorkflowNotFoundError."""
         ...
 
@@ -86,7 +86,7 @@ class WorkflowPublicationService:
 
     def update(
         self, app: AppRequestContext, account_id: str, workflow_id: str, fields: dict[str, str]
-    ) -> WorkflowSnapshot:
+    ) -> EditorVersion:
         """Apply the supplied non-null name and comment fields to this App's version."""
         return self.store.update(app, account_id, workflow_id, fields)
 

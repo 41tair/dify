@@ -34,11 +34,13 @@ def message_context_for_run(
     sessions: sessionmaker[Session], *, app_id: str, workflow_run_id: str, conversation_id: str | None
 ) -> MessageContext | None:
     """Return the newest scoped message, requiring the saved conversation for paused chatflows."""
-    stmt = select(Message).where(Message.app_id == app_id, Message.workflow_run_id == workflow_run_id)
+    stmt = select(Message.conversation_id, Message.id, Message.created_at, Message.answer).where(
+        Message.app_id == app_id, Message.workflow_run_id == workflow_run_id
+    )
     if conversation_id is not None:
         stmt = stmt.where(Message.conversation_id == conversation_id)
     with sessions() as session:
-        message = session.scalar(stmt.order_by(Message.created_at.desc()).limit(1))
+        message = session.execute(stmt.order_by(Message.created_at.desc()).limit(1)).one_or_none()
         if message is None:
             return None
         return MessageContext(

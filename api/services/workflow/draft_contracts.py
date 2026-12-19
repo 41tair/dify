@@ -46,28 +46,6 @@ class DraftChanges:
             raise WorkflowHashNotEqualError()
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class WorkflowSnapshot:
-    """Detached editor data. The hash identifies the persisted graph before Agent projection."""
-
-    id: str
-    graph: dict[str, Any]
-    features: dict[str, Any]
-    unique_hash: str
-    version: str
-    version_number: int | None
-    marked_name: str
-    marked_comment: str
-    created_by: dict[str, str] | None
-    created_at: datetime
-    updated_by: dict[str, str] | None
-    updated_at: datetime
-    tool_published: bool
-    environment_variables: Sequence[VariableBase]
-    conversation_variables: Sequence[VariableBase]
-    rag_pipeline_variables: Sequence[object]
-
-
 @dataclass(frozen=True, slots=True)
 class DraftReceipt:
     unique_hash: str

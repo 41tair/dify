@@ -13,7 +13,7 @@ from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow
 from repositories.snippet.draft_owner_repository import require_snippet_id
 from repositories.snippet.store import SnippetRepository, find_snippet_workflow
-from repositories.workflow.draft_repository import load_workflow_snapshot
+from repositories.workflow.app_versions import editor_versions
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.errors.snippet import SnippetNotFoundError
 from services.snippet.application import InvalidUpdateError, NewSnippet, SnippetQuery, SnippetScope, Version
@@ -70,7 +70,7 @@ def _version(session: Session, workflow: Workflow, snippet: CustomizedSnippet, *
         if draft
         else workflow.graph_dict
     )
-    snapshot = load_workflow_snapshot(session, workflow, graph=dict(graph))()
+    snapshot = replace(editor_versions(session, [workflow])[0], graph=dict(graph))
     if draft:
         snapshot = replace(snapshot, conversation_variables=[])
     return Version(snapshot, snippet.input_fields_list)

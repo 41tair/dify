@@ -6,13 +6,13 @@ from functools import partial
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters import workflow_inspector
+from adapters.workflow.run_history import WorkflowRunHistory
 from adapters.workflow_replay import WorkflowEventSource
 from configs import dify_config
 from extensions.application_services.rbac import rbac_admission
 from repositories.agent.workflow_binding import WorkflowAgentBindingResolver
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from repositories.workflow.run_queries import WorkflowRunQueries
 from services.rbac.resource_queries import ResourceQueryService
 from services.workflow import inspector_events
 from services.workflow.events import WorkflowEventService
@@ -33,7 +33,7 @@ def build_workflow_runs(
     *, sessions: sessionmaker[Session], nodes: DifyAPIWorkflowNodeExecutionRepository, resources: ResourceQueryService
 ) -> WorkflowRunServices:
     """Bind the existing run and node query owners without opening a transaction or subscription."""
-    reader = WorkflowRunQueries(
+    reader = WorkflowRunHistory(
         workflow_runs=DifyAPISQLAlchemyWorkflowRunRepository(session_maker=sessions),
         node_executions=nodes,
         session_factory=sessions,

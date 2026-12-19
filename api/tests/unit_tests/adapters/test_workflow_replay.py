@@ -552,7 +552,7 @@ def test_get_message_context_by_conversation_should_default_created_at_to_zero_w
     message = Message(id="msg-1", conversation_id="conv-1", answer="answer")
     # Exercise a legacy row without a timestamp.
     message.created_at = None  # pyrefly: ignore[bad-argument-type]
-    session_maker.return_value.__enter__.return_value.scalar.return_value = message
+    session_maker.return_value.__enter__.return_value.execute.return_value.one_or_none.return_value = message
 
     result = event_replay.message_context_for_run(
         session_maker, app_id="app-1", conversation_id="conv-1", workflow_run_id="run-1"

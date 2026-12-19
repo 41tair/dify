@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session, sessionmaker
 from werkzeug.exceptions import ServiceUnavailable, UnsupportedMediaType
 
+from adapters.workflow import draft as draft_adapter
 from controllers.common.errors import InvalidArgumentError
 from controllers.console.app.error import DraftWorkflowNotSync
 from controllers.console.app.workflow_draft import (
@@ -27,7 +28,6 @@ from extensions.ext_redis import RedisClientWrapper
 from machinery.context import AppRequestContext, RequestContext
 from models.model import App, AppMode
 from models.workflow import Workflow
-from repositories.workflow import draft_repository
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.workflow import draft_creation_lock
 from tests.helpers.unit.model_factories import make_app, make_workflow
@@ -244,7 +244,7 @@ def test_secret_patch_retains_ciphertext_and_masks_response(
         assert token == "stored-token"
         return "secret-value"
 
-    monkeypatch.setattr(draft_repository, "prepare_token_encryption", prepare)
+    monkeypatch.setattr(draft_adapter, "prepare_token_encryption", prepare)
     monkeypatch.setattr(encrypter, "decrypt_token", decrypt)
     variable = {"id": "secret", "value_type": "secret", "name": "original", "value": "secret-value"}
     initial = _save(app, environment_variable_patch={"environment_variables": [variable]})
@@ -255,6 +255,11 @@ def test_secret_patch_retains_ciphertext_and_masks_response(
     with sqlite_session_factory() as session:
         draft = session.scalars(select(Workflow)).one()
         assert json.loads(draft._environment_variables)["renamed"]["value"] == "stored-token"
+
+    def reject_decrypt(**_kwargs: str) -> str:
+        pytest.fail("An editor read must mask stored secrets without calling the key provider")
+
+    monkeypatch.setattr(encrypter, "decrypt_token", reject_decrypt)
     with app.test_request_context("/draft"):
         response = inspect.unwrap(DraftWorkflowApi.get)(DraftWorkflowApi(), _CONTEXT, _SCOPE)
     assert response["environment_variables"][0]["value"] == encrypter.full_mask_token()

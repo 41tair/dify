@@ -44,6 +44,7 @@ from models.workflow import (
     WorkflowNodeExecutionModel,
     is_system_variable_editable,
 )
+from repositories.workflow.draft_variable_writer import _model_to_insertion_dict
 from runtime_contracts.file_reference import build_file_reference
 from services.entities.upload_file import UploadFileRecord
 from services.file_adapters import build_file_service
@@ -53,7 +54,6 @@ from services.workflow_draft_variable_service import (
     DraftVariableSaver,
     DraftVarLoader,
     WorkflowDraftVariableService,
-    _model_to_insertion_dict,
 )
 
 """Simplified unit tests for DraftVarLoader focusing on core functionality."""
@@ -809,7 +809,7 @@ class TestWorkflowDraftVariableServiceCases:
             assert stored_variable_file is not None
             assert stored_variable_file.upload_file_id == upload_file.id
 
-        @patch("services.workflow_draft_variable_service._batch_upsert_draft_variable", autospec=True)
+        @patch("services.workflow_draft_variable_service.batch_upsert_draft_variables", autospec=True)
         def test_save_method_integration(self, mock_batch_upsert: Mock, draft_saver: DraftVariableSaver) -> None:
             """Test complete save workflow."""
             outputs = {"result": {"data": "test_output"}, "metadata": {"type": "llm_response"}}
@@ -821,7 +821,7 @@ class TestWorkflowDraftVariableServiceCases:
             draft_vars = mock_batch_upsert.call_args[0][1]
             assert len(draft_vars) == 2
 
-        @patch("services.workflow_draft_variable_service._batch_upsert_draft_variable", autospec=True)
+        @patch("services.workflow_draft_variable_service.batch_upsert_draft_variables", autospec=True)
         def test_start_node_save_persists_sys_timestamp_and_workflow_run_id(
             self, mock_batch_upsert: Mock, sqlite_session: Session
         ) -> None:
@@ -858,7 +858,7 @@ class TestWorkflowDraftVariableServiceCases:
                 str(SystemVariableKey.WORKFLOW_EXECUTION_ID),
             }
 
-        @patch("services.workflow_draft_variable_service._batch_upsert_draft_variable", autospec=True)
+        @patch("services.workflow_draft_variable_service.batch_upsert_draft_variables", autospec=True)
         def test_start_node_save_normalizes_reserved_prefix_outputs(
             self, mock_batch_upsert: Mock, sqlite_session: Session
         ) -> None:

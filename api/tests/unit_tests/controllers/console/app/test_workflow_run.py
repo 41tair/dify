@@ -40,8 +40,7 @@ from models.workflow import (
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
-from repositories.workflow.run_queries import _account as creator_record
-from repositories.workflow.run_queries import _snapshot
+from repositories.workflow.run_queries import _snapshot, creator_record
 from services.enterprise.rbac_service import RBACService
 from services.errors.app import ConsoleAppNotFoundError
 from services.workflow.run_queries import (

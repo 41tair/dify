@@ -5,6 +5,8 @@ from unittest.mock import ANY, MagicMock, create_autospec
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.workflow import run_history as service_module
+from adapters.workflow.run_history import WorkflowRunHistory
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY, WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from graphon.entities.pause_reason import SchedulingPause
@@ -23,8 +25,6 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
     WorkflowRunPauseRecord,
     _PrivateWorkflowPauseEntity,
 )
-from repositories.workflow import run_queries as service_module
-from repositories.workflow.run_queries import WorkflowRunQueries
 from services.rbac.contracts import AdmissionDecision
 from services.workflow.run_queries import (
     SentExternalCancellation,
@@ -43,7 +43,7 @@ def _mocked_service(dependencies: tuple[MagicMock, MagicMock]) -> WorkflowRunSer
     return WorkflowRunService(
         source_access=lambda *_: AdmissionDecision.ALLOWED,
         app_web_url="",
-        queries=WorkflowRunQueries(
+        queries=WorkflowRunHistory(
             workflow_runs=workflow_runs,
             session_factory=sessionmaker(),
             node_executions=node_executions,
@@ -288,7 +288,7 @@ class TestWorkflowRunServiceCases:
             service = WorkflowRunService(
                 source_access=lambda *_: AdmissionDecision.ALLOWED,
                 app_web_url="",
-                queries=WorkflowRunQueries(
+                queries=WorkflowRunHistory(
                     workflow_runs=workflow_runs,
                     node_executions=node_executions,
                     session_factory=sessionmaker(class_=_CloseTrackingSession),
@@ -333,7 +333,7 @@ def _service(workflow_runs: DifyAPISQLAlchemyWorkflowRunRepository) -> WorkflowR
     return WorkflowRunService(
         source_access=lambda *_: AdmissionDecision.ALLOWED,
         app_web_url="https://web.example.com/",
-        queries=WorkflowRunQueries(
+        queries=WorkflowRunHistory(
             workflow_runs=workflow_runs,
             node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sessionmaker()),
             session_factory=sessionmaker(),
@@ -410,7 +410,7 @@ def test_get_pause_details_maps_human_input_and_token(
     monkeypatch.setattr(workflow_runs, "get_pause_record", pause_record)
     monkeypatch.setattr(workflow_runs, "get_legacy_form_tokens", lambda *_args, **_kwargs: {"form-1": "form-token"})
     monkeypatch.setattr(
-        "repositories.workflow.run_queries.load_workflow_pause_snapshot",
+        "adapters.workflow.run_history.load_workflow_pause_snapshot",
         lambda *_args, **_kwargs: WorkflowPauseSnapshot(
             runtime_state=RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0),
             reasons=(reason,),
@@ -451,7 +451,7 @@ def test_get_pause_details_rejects_unsupported_pause_reason(
     )
     monkeypatch.setattr(workflow_runs, "get_pause_record", lambda *_args, **_kwargs: record)
     monkeypatch.setattr(
-        "repositories.workflow.run_queries.load_workflow_pause_snapshot",
+        "adapters.workflow.run_history.load_workflow_pause_snapshot",
         lambda *_args, **_kwargs: WorkflowPauseSnapshot(
             runtime_state=RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0),
             reasons=(SchedulingPause(message="Waiting for external input"),),
@@ -494,7 +494,7 @@ def test_history_keeps_scoped_creator_graph_and_optional_chat_references(
         other = _workflow_run(run_id="run-2")
         other.app_id = "other-app"
         session.add(other)
-    queries = WorkflowRunQueries(
+    queries = WorkflowRunHistory(
         workflow_runs=DifyAPISQLAlchemyWorkflowRunRepository(sessions),
         node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sessions),
         session_factory=sessions,
@@ -547,7 +547,7 @@ def test_detail_uses_stored_creator_role_before_resolving_an_end_user(
         run.created_by = end_user.id
         session.add_all([run, end_user])
 
-    queries = WorkflowRunQueries(
+    queries = WorkflowRunHistory(
         workflow_runs=DifyAPISQLAlchemyWorkflowRunRepository(sessions),
         node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sessions),
         session_factory=sessions,
@@ -561,3 +561,52 @@ def test_detail_uses_stored_creator_role_before_resolving_an_end_user(
         assert record.created_by_end_user["session_id"] == "original"
     else:
         assert record.created_by_end_user is None
+
+
+@pytest.mark.parametrize(("tenant_id", "app_id"), [("foreign", "app-1"), ("tenant-1", "foreign")])
+def test_event_and_detail_cannot_resolve_a_creator_outside_the_run(
+    sqlite_session_factory: sessionmaker[Session], tenant_id: str, app_id: str
+) -> None:
+    from machinery.context import AppRequestContext
+    from models.enums import EndUserType
+    from models.model import EndUser
+
+    with sqlite_session_factory.begin() as session:
+        actor = EndUser(tenant_id=tenant_id, app_id=app_id, type=EndUserType.SERVICE_API, session_id="hidden")
+        run = _workflow_run()
+        run.created_by_role = CreatorUserRole.END_USER
+        run.created_by = actor.id
+        session.add_all([actor, run])
+    reader = WorkflowRunHistory(
+        workflow_runs=DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory),
+        node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory),
+        session_factory=sqlite_session_factory,
+    )
+    result = reader.detail(AppRequestContext(tenant_id="tenant-1", app_id="app-1"), "run-1")
+    assert result is not None
+    assert result.created_by_end_user is None
+    assert reader.event_creator(result) == {"id": result.created_by}
+
+
+def test_failed_trace_keeps_the_callers_provider_cache(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import contexts
+    from machinery.context import AppRequestContext
+
+    reader = WorkflowRunHistory(
+        workflow_runs=DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory),
+        node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory),
+        session_factory=sqlite_session_factory,
+    )
+    previous = contexts.plugin_tool_providers.get({})
+    contexts.plugin_tool_providers.set(previous)
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        assert contexts.plugin_tool_providers.get() is not previous
+        raise ValueError("cannot decode retry history")
+
+    monkeypatch.setattr(service_module, "assemble_workflow_node_execution_traces", fail)
+    with pytest.raises(ValueError, match="cannot decode retry history"):
+        reader.traces(AppRequestContext(tenant_id="tenant-1", app_id="app-1"), "run-1", parent_id=None)
+    assert contexts.plugin_tool_providers.get() is previous

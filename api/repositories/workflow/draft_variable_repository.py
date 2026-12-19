@@ -18,7 +18,6 @@ from adapters.workflow.environment_variables import (
     load_environment_variables,
     mask_secret_token,
 )
-from core.helper import encrypter
 from domain.workflow.draft_variables import DraftVariableGroup
 from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import WorkflowKind
@@ -27,7 +26,7 @@ from factories.file_factory import build_from_mapping, build_from_mappings
 from factories.variable_factory import TypeMismatchError, UnsupportedSegmentTypeError, build_segment_with_type
 from graphon.file import File
 from graphon.nodes import BuiltinNodeTypes
-from graphon.variables import SecretVariable, VariableBase
+from graphon.variables import VariableBase
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment
 from graphon.variables.types import SegmentType
 from libs.datetime_utils import naive_utc_now
@@ -41,6 +40,8 @@ from models.workflow import (
 )
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from repositories.workflow.draft_variable_writer import prefill_conversation_defaults
+from repositories.workflow.version_repository import draft_query, find_version
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.workflow.draft_variables.contracts import (
     DraftVariableDetail,
@@ -63,7 +64,7 @@ from services.workflow.draft_variables.errors import (
     SecretDraftVariableResetError,
     UnreadableDraftVariableError,
 )
-from services.workflow_draft_variable_service import WorkflowDraftVariableService
+from services.workflow.reference import WorkflowRef
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +144,7 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
     def reset(self, scope: DraftVariableScope, variable_id: str, *, workflow_id: str) -> DraftVariableDetail | None:
         removed_files: list[str] = []
         with self._session_factory.begin() as session:
-            workflow = _require_workflow(session, tenant_id=scope.workspace_id, workflow_id=workflow_id)
+            workflow = _require_workflow(session, scope, workflow_id)
             variable = _require(session, scope, variable_id, for_update=True)
             group = DraftVariableGroup.of_node_id(variable.node_id)
             if group is DraftVariableGroup.SYSTEM and not is_system_variable_editable(variable.name):
@@ -196,13 +197,9 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
         self, scope: DraftVariableScope, *, workflow_id: str
     ) -> tuple[DraftVariableDetail, ...]:
         with self._session_factory.begin() as session:
-            workflow = _require_workflow(session, tenant_id=scope.workspace_id, workflow_id=workflow_id)
-            if workflow.app_id != scope.owner_id:
-                raise DraftWorkflowMissingError
+            workflow = _require_workflow(session, scope, workflow_id)
             # The runtime writes the same rows before a debug run; its batch upsert is the single writer.
-            WorkflowDraftVariableService(session).prefill_conversation_variable_default_values(
-                workflow, user_id=scope.user_id
-            )
+            prefill_conversation_defaults(session, workflow, scope.user_id)
             return _list_node(session, scope, DraftVariableGroup.CONVERSATION.value)
 
     @override
@@ -214,7 +211,7 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
         Preconditions: ``workspace_id`` and ``workflow_id`` address a workflow row in the workspace.
         Postconditions: closes the read session before parsing variables, validates every stored
         environment variable mapping, masks every ``SecretVariable`` value with
-        ``encrypter.full_mask_token()`` without invoking tenant key decryption, and raises
+        ``mask_secret_token`` without invoking tenant key decryption, and raises
         ``DraftWorkflowMissingError`` if no matching workflow row exists.
         """
         with self._session_factory() as session:
@@ -241,7 +238,7 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
                 description=variable.description,
                 selector=tuple(variable.selector),
                 value_type=_environment_value_type(variable, stored_number_types=stored_number_types),
-                value=_environment_variable_value(variable),
+                value=variable.value,
                 # Environment variables are definitions of the draft, not tracked debug values.
                 edited=False,
                 visible=True,
@@ -346,13 +343,6 @@ def _scope_criteria(scope: DraftVariableScope) -> list[ColumnElement[bool]]:
     return criteria
 
 
-def _environment_variable_value(variable: VariableBase) -> object:
-    """Return the exposed value of an environment variable, keeping secrets masked."""
-    if isinstance(variable, SecretVariable):
-        return encrypter.full_mask_token()
-    return variable.value
-
-
 def _environment_value_type(variable: VariableBase, *, stored_number_types: bool) -> str:
     if stored_number_types and not isinstance(variable, LLMEnvironmentVariable):
         return str(variable.value_type.value)
@@ -385,8 +375,9 @@ def _require(
     return variable
 
 
-def _require_workflow(session: Session, *, tenant_id: str, workflow_id: str) -> Workflow:
-    workflow = session.scalar(select(Workflow).where(Workflow.id == workflow_id, Workflow.tenant_id == tenant_id))
+def _require_workflow(session: Session, scope: DraftVariableScope, workflow_id: str) -> Workflow:
+    """Reject a stale or foreign owner reference before restoring or inserting any defaults."""
+    workflow = find_version(session, WorkflowRef(scope.workspace_id, scope.owner_id, workflow_id))
     if workflow is None:
         raise DraftWorkflowMissingError
     return workflow
@@ -536,11 +527,7 @@ def find_draft_workflow_id(
     session: Session, *, tenant_id: str, owner_id: str, kind: WorkflowKind | None = None
 ) -> str | None:
     """Identifier of the owner's draft workflow, for the owner repositories."""
-    statement = select(Workflow.id).where(
-        Workflow.tenant_id == tenant_id,
-        Workflow.app_id == owner_id,
-        Workflow.version == Workflow.VERSION_DRAFT,
-    )
+    statement = draft_query(tenant_id=tenant_id, app_id=owner_id).with_only_columns(Workflow.id)
     if kind is not None:
         statement = statement.where(Workflow.kind == kind.value)
     return session.scalar(statement.limit(1))

@@ -10,8 +10,8 @@ from libs.datetime_utils import naive_utc_now
 from machinery.context import AppRequestContext
 from models import Account
 from repositories.app.console_repository import find_console_app
+from repositories.workflow.app_versions import editor_versions
 from repositories.workflow.draft_repository import (
-    load_workflow_snapshot,
     lock_draft,
     require_editor_app,
 )
@@ -19,7 +19,6 @@ from repositories.workflow.version_repository import delete_workflow, find_draft
 from services.app.console_admission import require_app_mode
 from services.errors.app import ConsoleAppNotFoundError, WorkflowNotFoundError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
-from services.workflow.draft_contracts import WorkflowSnapshot
 from services.workflow.publication_contracts import (
     ConvertedVersion,
     PublishedVersion,
@@ -27,6 +26,7 @@ from services.workflow.publication_contracts import (
     WorkflowPublishEntitlement,
 )
 from services.workflow.reference import WorkflowRef
+from services.workflow.version_contracts import EditorVersion
 from services.workflow_service import WorkflowService
 
 
@@ -114,7 +114,7 @@ class WorkflowPublicationRepository:
 
     def update(
         self, app: AppRequestContext, account_id: str, workflow_id: str, fields: dict[str, str]
-    ) -> WorkflowSnapshot:
+    ) -> EditorVersion:
         """Update metadata only on the admitted App and retain response projections from the same transaction."""
         with self.session_factory(expire_on_commit=False) as session, session.begin():
             version = update_workflow(
@@ -125,8 +125,7 @@ class WorkflowPublicationRepository:
             )
             if version is None:
                 raise WorkflowNotFoundError("Workflow not found")
-            read = load_workflow_snapshot(session, version)
-        return read()
+            return editor_versions(session, [version])[0]
 
     def delete(self, app: AppRequestContext, workflow_id: str) -> list[str]:
         """Recheck draft, active and Tool ownership and commit before returning retirement candidates."""

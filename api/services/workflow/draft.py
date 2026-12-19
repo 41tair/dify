@@ -13,12 +13,12 @@ from services.workflow.draft_contracts import (
     DraftReceipt,
     DraftSync,
     EmptyDraftError,
-    WorkflowSnapshot,
 )
+from services.workflow.version_contracts import EditorVersion
 
 
 class DraftStore(Protocol):
-    def read(self, app: AppRequestContext) -> WorkflowSnapshot | None:
+    def read(self, app: AppRequestContext) -> EditorVersion | None:
         """Project only this tenant's App draft and close the read session."""
         ...
 
@@ -48,7 +48,7 @@ class WorkflowDraftService:
     creation_lease: Callable[[AppRequestContext], AbstractContextManager[None]]
     retire_agents: RetireAgents
 
-    def read(self, app: AppRequestContext) -> WorkflowSnapshot | None:
+    def read(self, app: AppRequestContext) -> EditorVersion | None:
         """Return the editor projection for the admitted app, or None when it has no draft."""
         return self.store.read(app)
 

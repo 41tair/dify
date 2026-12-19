@@ -9,6 +9,7 @@ from sqlalchemy import and_, inspect, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.access import DatabaseFileAccessController
+from adapters.workflow.draft import stage_draft
 from adapters.workflow.node_registry import LATEST_VERSION, get_node_type_classes_mapping
 from configs import dify_config
 from constants.trigger import is_trigger_node_type
@@ -85,7 +86,7 @@ from models.workflow import (
     WorkflowType,
     resolve_workflow_kind,
 )
-from repositories.workflow.draft_repository import draft_exists, lock_draft, stage_draft
+from repositories.workflow.draft_repository import draft_exists, lock_draft
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import (

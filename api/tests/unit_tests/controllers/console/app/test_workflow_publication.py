@@ -320,7 +320,7 @@ def test_restore_checks_scope_copies_and_notifies_after_commit(
             assert draft.graph_dict == {"nodes": [], "edges": []}
             calls.append(synced_draft_workflow.unique_hash)
 
-    monkeypatch.setattr("repositories.workflow.draft_repository.app_draft_workflow_was_synced.send", observe)
+    monkeypatch.setattr("adapters.workflow.draft.app_draft_workflow_was_synced.send", observe)
     view = versions.DraftWorkflowRestoreApi()
     restore = unwrap(view.post)
     with pytest.raises(BadRequest, match="source workflow must be published"):

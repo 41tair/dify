@@ -721,3 +721,12 @@ def test_find_draft_workflow_id_matches_owner_tenant_version_and_kind(database: 
             is None
         )
         assert session.get(Workflow, workflow_id) is not None
+
+
+def test_reset_rejects_a_draft_in_another_app_in_the_same_workspace(database: _Database) -> None:
+    variable_id = database.add_conversation_variable("topic", StringSegment(value="edited"))
+    with database.session_factory.begin() as session:
+        session.add(make_workflow(tenant_id=SCOPE.workspace_id, app_id="foreign", workflow_id="other-draft"))
+    with pytest.raises(DraftWorkflowMissingError):
+        database.store.reset(SCOPE, variable_id, workflow_id="other-draft")
+    assert database.store.get(SCOPE, variable_id).value == "edited"
