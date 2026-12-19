@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, aliased, load_only, sessionmaker
 from sqlalchemy.sql import Subquery
 
 from configs import dify_config
-from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
+from domain.workflow.agent_execution import WORKFLOW_AGENT_BINDING_ID_KEY
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowNodeExecutionStatus
 from libs.datetime_utils import ensure_naive_utc, parse_time_range
@@ -47,7 +47,6 @@ from repositories.log_identity_queries import search_log_identities
 from repositories.message_projection import snapshot_agent_thought
 from runtime_contracts.generation import InvokeFrom
 from services.agent.observability_contracts import (
-    AGENT_LOG_DEBUGGER_SOURCE,
     AgentLogExportCounts,
     AgentLogExportFilters,
     AgentLogExportQuery,
@@ -56,8 +55,11 @@ from services.agent.observability_contracts import (
     AgentLogMessagePage,
     AgentLogQuery,
     AgentObservabilityNotFoundError,
+    AgentSourceFilter,
     AgentStatisticsQuery,
     normalize_agent_log_export_source,
+    resolve_source_filter,
+    resolve_source_filters,
 )
 from services.entities.log_identity import ConsoleLogIdentity
 from services.entities.message_entities import MessageAgentThoughtRecord
@@ -98,92 +100,11 @@ class AgentStatisticsQueryParams:
     timezone: str = "UTC"
 
 
-@dataclass(frozen=True)
-class AgentSourceFilter:
-    kind: str
-    app_id: str | None = None
-    workflow_id: str | None = None
-    workflow_version: str | None = None
-    node_id: str | None = None
-    invoke_from: InvokeFrom | None = None
-
-
 class AgentObservabilityQueries:
     """Query and project Agent log and statistics data within the supplied session."""
 
-    _SOURCE_ALIASES: dict[str, InvokeFrom] = {
-        "api": InvokeFrom.SERVICE_API,
-        "service-api": InvokeFrom.SERVICE_API,
-        "service_api": InvokeFrom.SERVICE_API,
-        "console": InvokeFrom.EXPLORE,
-        "explore": InvokeFrom.EXPLORE,
-        "explore-app": InvokeFrom.EXPLORE,
-        "explore_app": InvokeFrom.EXPLORE,
-        "web": InvokeFrom.WEB_APP,
-        "web-app": InvokeFrom.WEB_APP,
-        "web_app": InvokeFrom.WEB_APP,
-        AGENT_LOG_DEBUGGER_SOURCE: InvokeFrom.DEBUGGER,
-        "dev": InvokeFrom.DEBUGGER,
-        "openapi": InvokeFrom.OPENAPI,
-        "trigger": InvokeFrom.TRIGGER,
-    }
-
     def __init__(self, session: Session) -> None:
         self._session = session
-
-    @classmethod
-    def resolve_source(cls, source: str | None) -> InvokeFrom | None:
-        if not source or source == "all":
-            return None
-        normalized = source.strip().lower()
-        if not normalized or normalized == "all":
-            return None
-        try:
-            return cls._SOURCE_ALIASES[normalized]
-        except KeyError as exc:
-            raise ValueError(f"Unsupported source: {source}") from exc
-
-    @classmethod
-    def resolve_source_filter(cls, source: str | None) -> AgentSourceFilter:
-        if not source or source.strip().lower() == "all":
-            return AgentSourceFilter(kind="all")
-        normalized = source.strip()
-        lowered = normalized.lower()
-        if lowered == "webapp":
-            return AgentSourceFilter(kind="webapp")
-        if lowered.startswith("webapp:"):
-            app_id = normalized.split(":", 1)[1]
-            if not app_id or ":" in app_id:
-                raise ValueError(f"Unsupported source: {source}")
-            return AgentSourceFilter(kind="webapp", app_id=app_id)
-        if lowered == "workflow":
-            return AgentSourceFilter(kind="workflow")
-        if lowered.startswith("workflow:"):
-            parts = normalized.split(":")
-            if len(parts) == 2 and parts[1]:
-                return AgentSourceFilter(kind="workflow", app_id=parts[1])
-            if len(parts) < 5 or not all(parts[1:]):
-                raise ValueError(f"Unsupported source: {source}")
-            return AgentSourceFilter(
-                kind="workflow",
-                app_id=parts[1],
-                workflow_id=parts[2],
-                workflow_version=":".join(parts[3:-1]),
-                node_id=parts[-1],
-            )
-        return AgentSourceFilter(kind="webapp", invoke_from=cls.resolve_source(source))
-
-    @classmethod
-    def resolve_source_filters(cls, sources: tuple[str, ...]) -> list[AgentSourceFilter]:
-        if not sources:
-            return [AgentSourceFilter(kind="all")]
-        filters: list[AgentSourceFilter] = []
-        for source in sources:
-            source_filter = cls.resolve_source_filter(source)
-            if source_filter.kind == "all":
-                return [source_filter]
-            filters.append(source_filter)
-        return filters
 
     @staticmethod
     def _message_status(message: Message) -> str:
@@ -232,7 +153,7 @@ class AgentObservabilityQueries:
 
     def list_logs(self, *, app: App, agent_id: str, params: AgentLogQueryParams) -> dict[str, Any]:
         """Page the admitted Agent's logs and resolve display labels without changing the IDs used for filtering."""
-        source_filters = self.resolve_source_filters(params.sources)
+        source_filters = resolve_source_filters(params.sources)
         rows: list[dict[str, Any]] = []
         for source_filter in source_filters:
             if source_filter.kind in {"all", "webapp"}:
@@ -311,7 +232,7 @@ class AgentObservabilityQueries:
         Return None when no selected source addresses this Agent. The caller owns the read session.
         """
         sources = tuple(normalize_agent_log_export_source(source) for source in params.sources)
-        source_filters = self.resolve_source_filters(sources)
+        source_filters = resolve_source_filters(sources)
         workflow_app = aliased(App)
         matches = [
             self._select_webapp_log_rows(app=app, params=params, source_filter=source_filter).with_only_columns(
@@ -504,7 +425,7 @@ class AgentObservabilityQueries:
         presence does not change message status, ownership or source filters.
         No thought queries are issued per message, and an empty page adds none.
         """
-        source_filters = self.resolve_source_filters(params.sources)
+        source_filters = resolve_source_filters(params.sources)
         rows: dict[str, _LogMessageRow] = {}
         for source_filter in source_filters:
             if source_filter.kind in {"all", "webapp"} and source_filter.app_id in {None, app.id}:
@@ -1307,7 +1228,7 @@ class AgentObservabilityQueries:
         }
 
     def get_statistics_summary(self, *, app: App, agent_id: str, params: AgentStatisticsQueryParams) -> dict[str, Any]:
-        source_filter = self.resolve_source_filter(params.source)
+        source_filter = resolve_source_filter(params.source)
         rows = self._load_daily_statistics(app=app, agent_id=agent_id, params=params, source_filter=source_filter)
         charts = self._build_charts(rows)
         summary = self._build_summary(rows)
@@ -1770,7 +1691,7 @@ class SQLAlchemyAgentObservabilityRepository:
     ) -> AgentLogExportFilters:
         """Check Agent ownership and resolve supplied source and time filters before saving a task."""
         with self._existing_runtime(tenant_id=context.active_workspace_id, agent_id=agent_id) as (session, _):
-            AgentObservabilityQueries.resolve_source_filters(query.sources)
+            resolve_source_filters(query.sources)
             return self._export_log_filters(session, context, query)
 
     def get_log_export_target_name(self, context: RequestContext, agent_id: str) -> str:

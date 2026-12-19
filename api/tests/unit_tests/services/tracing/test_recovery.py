@@ -52,6 +52,7 @@ from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBa
 from domain.tracing.trace_run_agg import TraceInvocation, TraceRunState
 from enums.provider import ProviderQuotaType
 from events.event_handlers import update_provider_when_message_created as receiver
+from extensions.application_services.tracing import build_trace_source_readers
 from extensions.ext_database import db
 from extensions.tracing import application_tracing_hooks, bind_tracing
 from graphon.enums import WorkflowExecutionStatus
@@ -228,7 +229,7 @@ def seed(sessions: sessionmaker[Session], name: str, *, capture_content: bool, c
                 },
             )
         )
-    repository = ApplicationTraceRepository(sessions)
+    repository = ApplicationTraceRepository(sessions, build_trace_source_readers(sessions))
     run = tracing_service(
         repository, record_source(sessions), RecordingEgress([], grpc_target=None), [], AGENT_TRACE_SETTINGS
     ).start(

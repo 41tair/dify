@@ -26,6 +26,7 @@ from typing_extensions import TypedDict
 from core.helper.encrypter import obfuscated_token
 from domain.tracing.errors import TraceRunConflictError
 from domain.tracing.trace_run_agg import TraceInvocation, TraceRunAgg, TraceRunState, TraceSourceKind
+from extensions.application_services.tracing import build_trace_source_readers
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from extensions.logstore.repositories.logstore_api_workflow_node_execution_repository import (
     _dict_to_workflow_node_execution_model,
@@ -309,7 +310,7 @@ def _application_trace_collection_seed(
                 },
             )
         )
-    repository = ApplicationTraceRepository(sessions)
+    repository = ApplicationTraceRepository(sessions, build_trace_source_readers(sessions))
     ServicePorts(_application_trace_collection_no_egress()).service_on(repository, sessions).start(
         tenant_id=tenant_id,
         app_id=app_id,
@@ -1919,7 +1920,7 @@ class _RenewalRecordingRepository(ApplicationTraceRepository):
     """
 
     def __init__(self, sessions: sessionmaker[Session], *, transient_failure: bool) -> None:
-        super().__init__(sessions)
+        super().__init__(sessions, build_trace_source_readers(sessions))
         self._transient_failure = transient_failure
         self.renewal_threads: list[int] = []
         self.renewed = threading.Event()
@@ -2161,7 +2162,9 @@ class TestExportLeaseCases:
 
     @staticmethod
     def test_heartbeat_stops_even_when_completion_database_write_raises(case: _ExportLeaseCollection) -> None:
-        unavailable = replace(case, repository=_UnavailableCompletionRepository(case.sessions))
+        unavailable = replace(
+            case, repository=_UnavailableCompletionRepository(case.sessions, build_trace_source_readers(case.sessions))
+        )
         destination = _export_lease_accepted("ack")
         with pytest.raises(TracingStoreUnavailableError, match="database unavailable"):
             ServicePorts(destination).service(unavailable).deliver(case.run.id)

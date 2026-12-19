@@ -26,7 +26,6 @@ from clients.agent_backend import (
     AgentBackendTransportError,
     AgentBackendValidationError,
 )
-from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.tools.entities.common_entities import I18nObjectDict
@@ -36,13 +35,15 @@ from core.workflow.agent_log_events import (
     NodeRunAgentLogEvent,
     node_run_agent_log_event,
 )
-from core.workflow.node_execution_process_data import (
+from core.workflow.system_variables import SystemVariableKey, get_system_text
+from domain.workflow.agent_execution import (
     AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY,
     AGENT_SESSION_BRANCH_KEY,
     AGENT_SESSION_GENERATION_KEY,
     CONTINUE_AGENT_SESSION_KEY,
+    WORKFLOW_AGENT_BINDING_ID_KEY,
+    WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY,
 )
-from core.workflow.system_variables import SystemVariableKey, get_system_text
 from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY
 from graphon.engine_events import NodeEvent, NodeRunPauseRequestedEvent
 from graphon.enums import (
@@ -380,7 +381,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             {
                 "agent_id": bundle.agent.id,
                 "agent_config_snapshot_id": bundle.snapshot.id,
-                "workflow_agent_binding_id": bundle.binding.id,
+                WORKFLOW_AGENT_BINDING_ID_KEY: bundle.binding.id,
             }
         )
         if dify_ctx.workflow_tool_invocation_id is not None:

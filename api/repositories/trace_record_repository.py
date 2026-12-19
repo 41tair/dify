@@ -35,6 +35,7 @@ from graphon.enums import (
     WorkflowNodeExecutionMetadataKey,
     WorkflowNodeExecutionStatus,
 )
+from machinery.context import AppRequestContext
 from models import App, Tenant
 from models.dataset import Dataset
 from models.model import Conversation, EndUser, Message, MessageFile
@@ -47,6 +48,7 @@ from repositories.api_workflow_node_execution_repository import (
 )
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.tracing_store_errors import tracing_store_errors
+from repositories.workflow.scoped_executions import scoped_workflow_run
 from services.tracing.delivery import TraceRecordSource
 from services.tracing.errors import SourceNotFoundError, SourceNotReadyError
 from services.tracing.records import (
@@ -299,9 +301,8 @@ class TraceRecordRepository(TraceRecordSource):
         if event.app_id is None:
             raise SourceNotFoundError
         with tracing_store_errors():
-            run = self._workflow_runs.get_workflow_run_by_id(
-                tenant_id=event.tenant_id, app_id=event.app_id, run_id=payload.workflow_run_id
-            )
+            scope = AppRequestContext(tenant_id=event.tenant_id, app_id=event.app_id)
+            run = scoped_workflow_run(self._workflow_runs, scope, payload.workflow_run_id)
         # Workflow runs may be persisted asynchronously (including LogStore indexing).
         if run is None or run.status not in _TERMINAL_WORKFLOW_STATUSES or run.finished_at is None:
             raise SourceNotReadyError

@@ -21,7 +21,7 @@ from sqlalchemy import Engine, Select, event, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
+from domain.workflow.agent_execution import WORKFLOW_AGENT_BINDING_ID_KEY
 from fields.agent_fields import AgentLogListResponse, AgentLogMessageListResponse
 from graphon.enums import WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
@@ -52,17 +52,17 @@ from repositories.agent import agent_observability_repository as observability_r
 from repositories.agent.agent_observability_repository import (
     AgentLogQueryParams,
     AgentObservabilityQueries,
-    AgentSourceFilter,
     AgentStatisticsQueryParams,
     SQLAlchemyAgentObservabilityRepository,
 )
-from runtime_contracts.generation import InvokeFrom as _agent_observability_service_InvokeFrom
 from services.agent.log_command_service import AgentLogCommandService
 from services.agent.observability_contracts import (
     AgentLogExportCounts,
     AgentLogExportQuery,
     AgentLogQuery,
     AgentObservabilityNotFoundError,
+    AgentSourceFilter,
+    resolve_source_filter,
 )
 from services.entities.log_identity import ConsoleLogIdentity, ConsoleLogIdentitySource
 from services.retention.agent.log_export_csv import AgentLogCsvWriter
@@ -313,7 +313,7 @@ def _agent_observability_service_message(
         currency="USD",
         from_source=ConversationFromSource.CONSOLE,
         from_account_id="account-1",
-        invoke_from=_agent_observability_service_InvokeFrom.EXPLORE,
+        invoke_from=InvokeFrom.EXPLORE,
         message_tokens=3,
         answer_tokens=4,
         provider_response_latency=1.25,
@@ -436,64 +436,8 @@ def _agent_observability_service_workflow_binding(
 
 class TestAgentObservabilityQueriesCases:
     @staticmethod
-    def test_resolve_source_accepts_frontend_aliases() -> None:
-        assert AgentObservabilityQueries.resolve_source(None) is None
-        assert AgentObservabilityQueries.resolve_source("all") is None
-        assert AgentObservabilityQueries.resolve_source("console") == _agent_observability_service_InvokeFrom.EXPLORE
-        assert AgentObservabilityQueries.resolve_source("api") == _agent_observability_service_InvokeFrom.SERVICE_API
-        assert AgentObservabilityQueries.resolve_source("web_app") == _agent_observability_service_InvokeFrom.WEB_APP
-
-        with pytest.raises(ValueError, match="Unsupported source"):
-            AgentObservabilityQueries.resolve_source("unknown")
-
-    @staticmethod
-    def test_resolve_source_filter_accepts_structured_sources() -> None:
-        assert AgentObservabilityQueries.resolve_source_filter(None).kind == "all"
-        assert AgentObservabilityQueries.resolve_source_filter("webapp").kind == "webapp"
-        assert AgentObservabilityQueries.resolve_source_filter("webapp:app-1").app_id == "app-1"
-
-        workflow_app_filter = AgentObservabilityQueries.resolve_source_filter("workflow:app-2")
-        assert workflow_app_filter.kind == "workflow"
-        assert workflow_app_filter.app_id == "app-2"
-        assert workflow_app_filter.workflow_id is None
-
-        workflow_filter = AgentObservabilityQueries.resolve_source_filter("workflow:app-2:workflow-1:v1:node-1")
-        assert workflow_filter.kind == "workflow"
-        assert workflow_filter.app_id == "app-2"
-        assert workflow_filter.workflow_id == "workflow-1"
-        assert workflow_filter.workflow_version == "v1"
-        assert workflow_filter.node_id == "node-1"
-
-        timestamp_version_filter = AgentObservabilityQueries.resolve_source_filter(
-            "workflow:app-2:workflow-1:2026-07-06 02:17:12.910515:node-1"
-        )
-        assert timestamp_version_filter.workflow_version == "2026-07-06 02:17:12.910515"
-        assert timestamp_version_filter.node_id == "node-1"
-
-        legacy_filter = AgentObservabilityQueries.resolve_source_filter("console")
-        assert legacy_filter.kind == "webapp"
-        assert legacy_filter.invoke_from == _agent_observability_service_InvokeFrom.EXPLORE
-
-        with pytest.raises(ValueError, match="Unsupported source"):
-            AgentObservabilityQueries.resolve_source_filter("workflow:")
-        with pytest.raises(ValueError, match="Unsupported source"):
-            AgentObservabilityQueries.resolve_source_filter("workflow:app-2:incomplete")
-
-    @staticmethod
-    def test_resolve_source_filters_accepts_multiple_structured_sources() -> None:
-        filters = AgentObservabilityQueries.resolve_source_filters(
-            ("webapp:app-1", "workflow:app-2:workflow-1:v1:node-1")
-        )
-
-        assert [source_filter.kind for source_filter in filters] == ["webapp", "workflow"]
-        assert filters[0].app_id == "app-1"
-        assert filters[1].node_id == "node-1"
-        assert AgentObservabilityQueries.resolve_source_filters(())[0].kind == "all"
-        assert AgentObservabilityQueries.resolve_source_filters(("all", "webapp:app-1"))[0].kind == "all"
-
-    @staticmethod
     def test_statistics_all_source_includes_debugger_messages() -> None:
-        source_filter = AgentObservabilityQueries.resolve_source_filter("all")
+        source_filter = resolve_source_filter("all")
 
         scope_sql = AgentObservabilityQueries._statistics_webapp_message_scope_sql(source_filter)
 
@@ -502,7 +446,7 @@ class TestAgentObservabilityQueriesCases:
 
     @staticmethod
     def test_statistics_explicit_source_filters_invoke_from() -> None:
-        source_filter = AgentObservabilityQueries.resolve_source_filter("debugger")
+        source_filter = resolve_source_filter("debugger")
 
         scope_sql = AgentObservabilityQueries._statistics_webapp_message_scope_sql(source_filter)
 
@@ -510,7 +454,7 @@ class TestAgentObservabilityQueriesCases:
 
     @staticmethod
     def test_statistics_workflow_app_source_covers_all_versions_and_nodes() -> None:
-        source_filter = AgentObservabilityQueries.resolve_source_filter("workflow:app-2")
+        source_filter = resolve_source_filter("workflow:app-2")
 
         scope_sql = AgentObservabilityQueries._statistics_workflow_binding_filters_sql(source_filter)
 
@@ -1117,7 +1061,7 @@ class TestAgentObservabilityQueriesCases:
         rows = service._list_webapp_conversation_logs(
             app=app,
             params=AgentLogQueryParams(),
-            source_filter=AgentObservabilityQueries.resolve_source_filter("webapp"),
+            source_filter=resolve_source_filter("webapp"),
         )
 
         assert rows[0]["user_rate"] == 0.5
@@ -1144,7 +1088,7 @@ class TestAgentObservabilityQueriesCases:
             app=_agent_observability_service_app(app_id="agent-app"),
             agent_id="agent-1",
             params=AgentLogQueryParams(),
-            source_filter=AgentObservabilityQueries.resolve_source_filter("workflow:workflow-app-1"),
+            source_filter=resolve_source_filter("workflow:workflow-app-1"),
         )
 
         assert rows[0]["id"] == "node-execution-1"
@@ -1300,7 +1244,7 @@ class TestAgentObservabilityQueriesCases:
             agent_id="agent-1",
             conversation_id="node-execution-1",
             params=AgentLogQueryParams(),
-            source_filter=AgentObservabilityQueries.resolve_source_filter("workflow:workflow-app-1"),
+            source_filter=resolve_source_filter("workflow:workflow-app-1"),
         )
 
         assert rows == [serialized]

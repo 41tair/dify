@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from domain.tracing.errors import TraceRunConflictError
 from domain.tracing.trace_run_agg import TraceBatch, TraceInvocation, TraceRunAgg, TraceRunState
+from extensions.application_services.tracing import build_trace_source_readers
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from extensions.logstore.repositories.logstore_api_workflow_node_execution_repository import (
     _dict_to_workflow_node_execution_model,
@@ -160,7 +161,7 @@ def seed(sessions: sessionmaker[Session], name: str) -> Collection:
                 },
             )
         )
-    repository = ApplicationTraceRepository(sessions)
+    repository = ApplicationTraceRepository(sessions, build_trace_source_readers(sessions))
     scheduled: list[str] = []
     run = collector(repository, trace_records(sessions), scheduled).start(
         tenant_id=tenant_id,
@@ -554,6 +555,16 @@ class TestApplicationTraceLogstoreCases:
                 source_id=run.source_id,
                 node_execution_id=None,
             )
+        with pytest.raises(TraceCollectionNotFoundError, match="tracing_source_not_found"):
+            stored.service().retry(
+                tenant_id=run.tenant_id,
+                app_id=run.app_id,
+                source_kind=stored.kind,
+                source_id=run.source_id,
+                node_execution_id=None,
+                acknowledge_possible_duplicates=False,
+            )
+        assert stored.case.scheduled == []
         assert stored.case.repository.get(run.id) is not None
 
     @staticmethod
@@ -1061,7 +1072,9 @@ class TestApplicationTraceRepositoryBoundariesCases:
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         case = seed(sqlite_session_factory, "retry-unknown")
-        purged = replace(case, repository=PurgedBeforeLock(case.sessions)).service()
+        purged = replace(
+            case, repository=PurgedBeforeLock(case.sessions, build_trace_source_readers(case.sessions))
+        ).service()
         with pytest.raises(TraceCollectionNotFoundError, match="tracing_run_not_found"):
             purged.retry(
                 tenant_id=case.run.tenant_id,

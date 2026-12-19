@@ -27,6 +27,7 @@ from controllers.console.app.error import (
     UnsupportedTracingProviderError,
 )
 from controllers.console.app.response import app_detail_response
+from controllers.console.app.tracing import AppTracePayload, tracing_config_errors
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.models import LoadBalancingPayload
 from controllers.console.wraps import (
@@ -71,13 +72,7 @@ from services.app.console_service import (
 )
 from services.app_tracing_config_service import (
     AppTraceSettings,
-    AppTracingConfigAppNotFoundError,
-    AppTracingConfigConflictError,
-    AppTracingConfigInvalidConfigurationError,
     AppTracingConfigInvalidProviderError,
-    AppTracingConfigNotFoundError,
-    AppTracingConfigProcessingError,
-    AppTracingConfigProviderUnavailableError,
 )
 from services.entities.app_entities import (
     AppExportOptions,
@@ -243,26 +238,12 @@ class AppApiStatusPayload(BaseModel):
     enable_api: bool = Field(..., description="Enable or disable API")
 
 
-class AppTracePayload(BaseModel):
-    enabled: bool = Field(..., description="Enable or disable tracing")
-    tracing_provider: str | None = Field(default=None, description="Tracing provider")
-    capture_content: bool = Field(default=False, description="Include prompt, output and tool content in new traces")
-    capture_agent: bool = Field(default=True, description="Capture Agent internals when deployment support is enabled")
-
-    @model_validator(mode="after")
-    def validate_tracing_provider(self) -> "AppTracePayload":
-        if self.enabled and not self.tracing_provider:
-            raise ValueError("tracing_provider is required when enabled is True")
-        return self
-
-
 register_enum_models(console_ns, RetrievalMethod, WorkflowExecutionStatus, DatasetPermissionEnum)
 register_response_schema_models(
     console_ns,
     RedirectUrlResponse,
     SimpleResultResponse,
     AppImportResponse,
-    AppTraceResponse,
     AppModelConfigResponse,
     AppDetail,
 )
@@ -279,7 +260,6 @@ register_schema_models(
     AppIconPayload,
     AppSiteStatusPayload,
     AppApiStatusPayload,
-    AppTracePayload,
     Tag,
     WorkflowPartial,
     DeletedTool,
@@ -690,24 +670,10 @@ class AppTraceApi(AppResource):
     )
     def post(self, context: RequestContext, app_id: uuid.UUID):
         payload = validate_request(AppTracePayload)
-        try:
+        with tracing_config_errors():
             application_services().apps.console.set_trace(
                 context,
                 str(app_id),
                 AppTraceSettings(**payload.model_dump()),
             )
-        except AppTracingConfigAppNotFoundError as error:
-            raise AppNotFoundError() from error
-        except AppTracingConfigConflictError as error:
-            raise TracingConfigConflictError() from error
-        except AppTracingConfigNotFoundError as error:
-            raise TracingConfigNotFoundError() from error
-        except AppTracingConfigProcessingError as error:
-            raise TracingConfigProcessingError() from error
-        except AppTracingConfigInvalidConfigurationError as error:
-            raise InvalidTracingConfigError() from error
-        except AppTracingConfigInvalidProviderError as error:
-            raise UnsupportedTracingProviderError() from error
-        except AppTracingConfigProviderUnavailableError as error:
-            raise TracingProviderUnavailableError() from error
         return SimpleResultResponse(result="success").model_dump(mode="json")
