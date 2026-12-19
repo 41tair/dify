@@ -31,6 +31,7 @@ from runtime_contracts.generation import InvokeFrom
 from services.app.service_api_contracts import ServiceApiEndUserAuthError
 from services.app_generate_service import AppGenerateService
 from services.errors.app import (
+    IsDraftWorkflowError,
     TriggerWorkflowServiceModeUnavailableError,
     WorkflowIdFormatError,
     WorkflowNotFoundError,
@@ -162,6 +163,24 @@ def _make_workflow(
         _environment_variables=[],
         _conversation_variables=[],
     )
+
+
+def test_current_pointer_to_draft_cannot_publish_it(
+    app: Flask, sqlite_engine: Engine, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A draft stays editable but cannot run through a live pointer or an explicit published ID."""
+    monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
+    owner = _make_app(AppMode.WORKFLOW)
+    draft = _make_workflow(workflow_id=str(uuid.uuid4()))
+    draft.features = "{}"
+    owner.workflow_id = draft.id
+    sqlite_session.add_all([owner, draft])
+    sqlite_session.commit()
+    with pytest.raises(WorkflowNotPublishedError):
+        AppGenerateService._get_workflow(owner, InvokeFrom.SERVICE_API, session=sqlite_session)
+    with pytest.raises(IsDraftWorkflowError):
+        AppGenerateService._get_workflow(owner, InvokeFrom.SERVICE_API, draft.id, session=sqlite_session)
+    assert AppGenerateService._get_workflow(owner, InvokeFrom.DEBUGGER, session=sqlite_session) is draft
 
 
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])

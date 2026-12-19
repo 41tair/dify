@@ -40,10 +40,11 @@ def find_version(session: Session, ref: WorkflowRef, *, for_update: bool = False
 
 
 def active_version(session: Session, app: App) -> Workflow | None:
-    """Read only this app's current pointer. A missing pointer or row produces no active version."""
+    """Treat missing, foreign and draft pointers as unpublished for all live callers."""
     if not app.workflow_id:
         return None
-    return find_version(session, WorkflowRef(app.tenant_id, app.id, app.workflow_id))
+    current = find_version(session, WorkflowRef(app.tenant_id, app.id, app.workflow_id))
+    return current if current is not None and current.version != Workflow.VERSION_DRAFT else None
 
 
 def update_workflow(

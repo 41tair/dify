@@ -2199,7 +2199,8 @@ class WorkflowService:
 
         return new_app
 
-    def validate_graph_structure(self, graph: Mapping[str, Any]):
+    @classmethod
+    def validate_graph_structure(cls, graph: Mapping[str, Any]) -> None:
         """
         Validate workflow graph structure.
 
@@ -2229,14 +2230,16 @@ class WorkflowService:
             node_type = node_data.get("type")
 
             if node_type == BuiltinNodeTypes.HUMAN_INPUT:
-                self._validate_human_input_node_data(node_data)
+                cls._validate_human_input_node_data(node_data)
 
         if issues := check_tool_credentials(graph, complete=False):
             issue = issues[0]
             location = ".".join(str(part) for part in issue.path)
             raise ValueError(f"Node {issue.node_id} ({location}): {issue.message}")
 
-    def validate_features_structure(self, app_model: App, features: dict[str, Any]):
+    @staticmethod
+    def validate_features_structure(app_model: App, features: dict[str, Any]) -> dict[str, Any]:
+        """Apply mode-specific defaults and return supported settings, rejecting invalid modes or features."""
         match app_model.mode:
             case AppMode.ADVANCED_CHAT:
                 return AdvancedChatAppConfigManager.config_validate(
@@ -2249,7 +2252,8 @@ class WorkflowService:
             case _:
                 raise ValueError(f"Invalid app mode: {app_model.mode}")
 
-    def _validate_human_input_node_data(self, node_data: dict[str, Any]) -> None:
+    @staticmethod
+    def _validate_human_input_node_data(node_data: dict[str, Any]) -> None:
         """
         Validate HumanInput node data format.
 

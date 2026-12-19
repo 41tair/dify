@@ -840,6 +840,14 @@ def test_draft_workflow_get_serializes_response_model(monkeypatch: pytest.Monkey
     ]
 
 
+def test_published_workflow_ignores_draft_pointer(version_scope: AppRequestContext, sqlite_session: Session) -> None:
+    workflow = sqlite_session.get_one(Workflow, "workflow-1")
+    workflow.version = Workflow.VERSION_DRAFT
+    sqlite_session.commit()
+    api = workflow_module.PublishedWorkflowApi()
+    assert inspect.unwrap(api.get)(api, _EDITOR, version_scope) is None
+
+
 def test_published_workflow_get_reads_detached_version(version_scope: AppRequestContext) -> None:
     api = workflow_module.PublishedWorkflowApi()
     response = inspect.unwrap(api.get)(api, _EDITOR, version_scope)

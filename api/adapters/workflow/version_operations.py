@@ -80,14 +80,13 @@ class VersionOperations:
         The transaction commits graph, serialized secrets, upload references and agent bindings together.
         Notify listeners only after commit and agent retirement. Never change the live pointer.
         """
-        validator = WorkflowService(self.sessions)
         with self.sessions.begin() as session:
             owner = require_version_app(session, app, lock=True)
-            source = validator.get_published_workflow_by_id(owner, version_id, session=session, for_update=True)
+            source = WorkflowService.get_published_workflow_by_id(owner, version_id, session=session, for_update=True)
             if source is None:
                 raise WorkflowNotFoundError("Workflow not found.")
-            validator.validate_features_structure(app_model=owner, features=source.normalized_features_dict)
-            validator.validate_graph_structure(graph=source.graph_dict)
+            WorkflowService.validate_features_structure(app_model=owner, features=source.normalized_features_dict)
+            WorkflowService.validate_graph_structure(graph=source.graph_dict)
             draft = find_draft_workflow(session, tenant_id=app.tenant_id, app_id=app.app_id, for_update=True)
             previous = (draft.graph, draft._conversation_variables) if draft else ()
             draft, created = apply_published_workflow_snapshot_to_draft(

@@ -1338,40 +1338,19 @@ class TestWorkflowServiceCases:
             with pytest.raises(ValueError, match="Start node and trigger nodes cannot coexist"):
                 workflow_service.validate_graph_structure(graph)
 
-        def test_validate_features_structure_workflow_mode(self, workflow_service: WorkflowService):
-            """
-            Test validate_features_structure for workflow mode.
+        @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+        def test_validate_features_structure_filters_by_mode(self, mode: AppMode) -> None:
+            app = TestWorkflowAssociatedDataFactory.create_app(mode=mode)
+            features = {"file_upload": {"enabled": False}, "opening_statement": "Hello", "unknown": True}
+            filtered = WorkflowService.validate_features_structure(app, features)
+            assert "unknown" not in filtered
+            assert "file_upload" in filtered
+            assert ("opening_statement" in filtered) == (mode == AppMode.ADVANCED_CHAT)
 
-            Different app modes have different feature configurations.
-            This ensures the features match the expected schema for workflow apps.
-            """
-            app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.WORKFLOW)
-            features = {"file_upload": {"enabled": False}}
-
-            with patch("services.workflow_service.WorkflowAppConfigManager.config_validate") as mock_validate:
-                workflow_service.validate_features_structure(app, features)
-                mock_validate.assert_called_once_with(
-                    tenant_id=app.tenant_id, config=features, only_structure_validate=True
-                )
-
-        def test_validate_features_structure_advanced_chat_mode(self, workflow_service: WorkflowService):
-            """Test validate_features_structure for advanced chat mode."""
-            app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.ADVANCED_CHAT)
-            features = {"opening_statement": "Hello"}
-
-            with patch("services.workflow_service.AdvancedChatAppConfigManager.config_validate") as mock_validate:
-                workflow_service.validate_features_structure(app, features)
-                mock_validate.assert_called_once_with(
-                    tenant_id=app.tenant_id, config=features, only_structure_validate=True
-                )
-
-        def test_validate_features_structure_invalid_mode_raises_error(self, workflow_service: WorkflowService):
-            """Test validate_features_structure raises error for invalid mode."""
+        def test_validate_features_structure_invalid_mode_raises_error(self) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.COMPLETION)
-            features = {}
-
             with pytest.raises(ValueError, match="Invalid app mode"):
-                workflow_service.validate_features_structure(app, features)
+                WorkflowService.validate_features_structure(app, {})
 
         # ==================== Draft Workflow Variable Update Tests ====================
         # These tests verify updating draft workflow environment/conversation variables
@@ -4577,13 +4556,6 @@ class TestWorkflowServiceCases:
             }
             with pytest.raises(ValueError, match="Start node and trigger nodes cannot coexist"):
                 service.validate_graph_structure(graph)
-
-        def test_validate_features_structure_success(self, service: WorkflowService) -> None:
-            app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.WORKFLOW)
-            features = {}
-            with patch("services.workflow_service.WorkflowAppConfigManager.config_validate") as mock_val:
-                service.validate_features_structure(app, features)
-                mock_val.assert_called_once()
 
         def test_validate_features_structure_invalid_mode(self, service: WorkflowService) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app()
