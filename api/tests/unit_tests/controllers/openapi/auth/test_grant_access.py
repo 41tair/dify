@@ -100,8 +100,8 @@ def app(
     unlimited_bearers(monkeypatch)
     use_verifier(monkeypatch, world.verifier)
     monkeypatch.setattr(MOUNT, lambda _user: None)
-    monkeypatch.setattr("controllers.openapi.account.application_services", lambda: account_application_services)
     built = create_flask_app_with_configs()
+    built.extensions["application_services"] = account_application_services
     built.config["TESTING"] = True
     built.register_blueprint(openapi_bp)
     mount_probe(built)

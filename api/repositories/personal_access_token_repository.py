@@ -19,6 +19,7 @@ from models.dataset import Dataset
 from models.model import App
 from models.personal_access_token import PersonalAccessToken, PersonalAccessTokenResource, PersonalAccessTokenWorkspace
 from services.auth.personal_access_token_contracts import (
+    AuthenticatedPersonalToken,
     PersonalAccessTokenAccessDeniedError,
     PersonalAccessTokenCreateConflictError,
     PersonalAccessTokenDetails,
@@ -141,7 +142,7 @@ class PersonalAccessTokenRepository:
 
     def authenticate(
         self, token_id: str, *, now: datetime, verify: Callable[[str, str], bool]
-    ) -> PersonalAccessTokenRecord | None:
+    ) -> AuthenticatedPersonalToken | None:
         """Lock a live PAT and verify its owner-bound digest before updating usage.
 
         The verifier must be a pure, local check of account ID and stored digest.
@@ -175,7 +176,10 @@ class PersonalAccessTokenRepository:
                 )
                 .values(last_used_at=now)
             )
-            return self._record(session, token)
+            # Scope rows are read only by authorize(), after the route and membership checks.
+            return AuthenticatedPersonalToken(
+                account_id=token.account_id, token_id=token.id, expires_at=token.expires_at
+            )
 
     def _record(self, session: Session, token: PersonalAccessToken) -> PersonalAccessTokenRecord:
         """Project a persisted token, rejecting invalid resource kinds or scope modes."""

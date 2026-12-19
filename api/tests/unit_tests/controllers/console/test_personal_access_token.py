@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from flask.testing import FlaskClient
 from pydantic import JsonValue
-from sqlalchemy import delete
+from sqlalchemy import Engine, delete, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.common import bearer_rate_limit
@@ -162,7 +162,7 @@ def test_secret_is_returned_only_at_creation(client: FlaskClient) -> None:
     assert client.post(f"{BASE}/{created['id']}/secret").status_code == 404
 
 
-def test_last_used_records_bearer_authentication_not_creation(client: FlaskClient) -> None:
+def test_last_used_records_bearer_authentication_not_creation(client: FlaskClient, sqlite_engine: Engine) -> None:
     created = client.post(BASE, json={"name": "usage"}).get_json()
     secret = created["secret"]
     assert client.get(BASE).get_json()["data"][0]["last_used_at"] is None
@@ -170,7 +170,20 @@ def test_last_used_records_bearer_authentication_not_creation(client: FlaskClien
         "Authorization": f"Bearer {secret}",
         CATALOG_HEADER: client.get("/openapi/v1/_catalog").headers[CATALOG_HEADER],
     }
-    assert client.get("/openapi/v1/workspaces", headers=headers).status_code == 200
+    reads: list[str] = []
+
+    def capture(_connection: object, _cursor: object, statement: str, *_args: object) -> None:
+        if statement.lstrip().upper().startswith("SELECT"):
+            reads.append(statement)
+
+    event.listen(sqlite_engine, "before_cursor_execute", capture)
+    try:
+        assert client.get("/openapi/v1/workspaces", headers=headers).status_code == 200
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", capture)
+    # Live scope authorization owns these reads. Authentication must not preload or cache them.
+    for table in ("personal_access_token_resources", "personal_access_token_workspaces"):
+        assert sum(table in sql for sql in reads) == 1
     used = client.get(BASE).get_json()["data"][0]["last_used_at"]
     assert used.endswith("Z")
     assert datetime.fromisoformat(used) >= datetime.fromisoformat(created["created_at"])

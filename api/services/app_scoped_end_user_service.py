@@ -59,17 +59,23 @@ class AppScopedEndUserService[T]:
         app_id: str,
         user_id: str | None = None,
     ) -> T:
+        """Resolve an App actor by type and session hint, isolating verified OpenAPI principals.
+
+        Only compatible older identities may be retyped. Otherwise create an independent record.
+        """
         normalized_user_id = user_id or DEFAULT_END_USER_SESSION_ID
         candidates = self._app_scoped_end_users.find_by_session(
             tenant_id=tenant_id,
             app_id=app_id,
             user_id=normalized_user_id,
         )
-        # An AppDeploy row is never a legacy row this service may upgrade. FileGrantService
-        # reads those rows by type, so retyping one would hide it and strand its files.
-        candidates = [candidate for candidate in candidates if candidate.type != EndUserType.APP_DEPLOY.value]
+        # OpenAPI keys come from verified identities. Other surfaces accept caller-defined
+        # session hints, so a matching string cannot prove ownership across these channels.
+        # AppDeploy rows must also retain their type for FileGrantService.
+        candidates = [candidate for candidate in candidates if candidate.type != EndUserType.APP_DEPLOY]
         end_user = next((candidate for candidate in candidates if candidate.type == type.value), None)
-        end_user = end_user or next(iter(candidates), None)
+        if end_user is None and type != EndUserType.OPENAPI:
+            end_user = next((candidate for candidate in candidates if candidate.type != EndUserType.OPENAPI), None)
 
         if end_user is None:
             return self._app_scoped_end_users.create(

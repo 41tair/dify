@@ -76,7 +76,9 @@ class PersonalAccessTokenStore(Protocol):
 
     def authenticate(
         self, token_id: str, *, now: datetime, verify: Callable[[str, str], bool]
-    ) -> PersonalAccessTokenRecord | None: ...
+    ) -> AuthenticatedPersonalToken | None:
+        """Record valid use under the token lock and return only verified metadata. Invalid secrets return None."""
+        ...
 
     def revoke(self, account_id: str, token_id: str) -> None: ...
 
@@ -246,9 +248,7 @@ class PersonalAccessTokenService:
         record = self._tokens.authenticate(token_id, now=naive_utc_now(), verify=verify)
         if record is None:
             raise PersonalAccessTokenInvalidError()
-        return AuthenticatedPersonalToken(
-            account_id=record.account_id, token_id=record.summary.id, expires_at=record.summary.expires_at
-        )
+        return record
 
     def _secret_digest(self, secret: str, *, token_id: str, account_id: str) -> str:
         """Bind the verifier to this PAT and account using the initialized server key.

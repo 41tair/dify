@@ -11,9 +11,11 @@ from werkzeug.exceptions import Forbidden, Unauthorized
 
 from constants.oauth_bearer import Scope, TokenType
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
+from controllers.openapi.auth.admission import Admission
 from controllers.openapi.auth.bearer import admit_bearer
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import CheckScope, CheckSubject
+from controllers.openapi.auth.resource_access import CheckResourceAccess
 from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject
@@ -21,7 +23,7 @@ from enums.creator import CreatorUserRole
 from extensions.ext_application_services import ApplicationServices
 from models.account import Tenant, TenantStatus
 from models.enums import EndUserType
-from models.model import App, AppMode, AppStar, EndUser
+from models.model import App, AppMode, EndUser
 from models.resource_access_token import (
     ResourceAccessToken,
     ResourceAccessTokenRelation,
@@ -31,12 +33,6 @@ from runtime_contracts.generation import InvokeFrom
 from services.run_job import JobOwner
 from services.run_job.generation import RunAppUnavailableError, RunCallerMissingError
 from tests.unit_tests.services.run_job.fakes import ClosableFrames
-
-pytestmark = pytest.mark.parametrize(
-    "sqlite_session",
-    [(Tenant, App, AppStar, EndUser, ResourceAccessToken, ResourceAccessTokenRelation)],
-    indirect=True,
-)
 
 
 def _skipped(*_args: object, **_kwargs: object) -> None:
@@ -211,6 +207,22 @@ def test_token_revocation_is_immediate(resource_fixture: ResourceFixture, sqlite
     sqlite_session.commit()
     with pytest.raises(Unauthorized):
         call(flask_app, app_id)
+
+
+# spec: openapi-auth/one-rejection-for-every-invalid-credential
+def test_resource_revoked_between_verification_and_live_authorization(
+    resource_fixture: ResourceFixture, sqlite_session: Session
+) -> None:
+    """A deleted credential cannot expose internal errors or provision a caller after the initial lookup."""
+    flask_app, app_id, token_id, _ = resource_fixture
+    with flask_app.test_request_context("/apps", headers={"Authorization": "Bearer sk-test"}):
+        ctx = Admission(ResourceAccessSubject(admit_bearer()), {"app_id": app_id}, grant_scopes=frozenset())
+        sqlite_session.execute(delete(ResourceAccessToken).where(ResourceAccessToken.id == token_id))
+        sqlite_session.commit()
+        with pytest.raises(Unauthorized) as error:
+            CheckResourceAccess().run(ctx)
+        assert error.value.description == "invalid bearer"
+        assert sqlite_session.scalar(select(EndUser.id)) is None
 
 
 def test_disabled_app_is_rejected(resource_fixture: ResourceFixture, sqlite_session: Session) -> None:
