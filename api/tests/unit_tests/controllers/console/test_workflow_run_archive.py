@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 from collections.abc import Callable
 from types import CodeType, SimpleNamespace
 from typing import Protocol, cast
@@ -13,6 +12,7 @@ from flask_restx import Api, Resource
 from werkzeug.exceptions import Forbidden, NotFound
 from werkzeug.wrappers import Response
 
+from controllers.common.errors import PaidPlanRequiredError
 from controllers.console import api as console_api
 from controllers.console import flask_admission, workflow_run_archive
 from controllers.console.workflow_run_archive import (
@@ -89,25 +89,22 @@ def archive_service(
 
 
 @pytest.mark.parametrize("method", _ENDPOINTS)
-def test_workflow_run_archive_endpoints_declare_cloud_paid_plan_admission(method: Callable[..., object]) -> None:
-    decorator_names = set()
-    current = cast(_WrappedEndpoint, method)
-    while hasattr(current, "__wrapped__"):
-        decorator_names.add(current.__code__.co_qualname.partition(".<locals>")[0])
-        current = current.__wrapped__
+def test_archive_rejects_unpaid_workspace_before_payload_validation_or_dispatch(
+    method: Callable[..., object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
+    identity = AccountWithTenant(account=_account(TenantAccountRole.OWNER), tenant_id="tenant-1")
+    monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
+    billed: list[str] = []
 
-    admission = _admission_injector(method)
-    allowed_roles = inspect.getclosurevars(admission).nonlocals["allowed_roles"]
+    def plan(tenant_id: str) -> CloudPlan:
+        billed.append(tenant_id)
+        return CloudPlan.SANDBOX
 
-    assert "console_account_admission" in decorator_names
-    assert "cloud_edition_billing_paid_plan_required" in decorator_names
-    assert "only_edition_cloud" not in decorator_names
-    expected_roles = (
-        {TenantAccountRole.OWNER}
-        if method == WorkflowRunArchiveMonthApi.delete
-        else {TenantAccountRole.OWNER, TenantAccountRole.ADMIN}
-    )
-    assert allowed_roles == frozenset(expected_roles)
+    monkeypatch.setattr("controllers.console.wraps.FeatureService.get_workspace_plan", plan)
+    with Flask(__name__).test_request_context(method="POST", json={}), pytest.raises(PaidPlanRequiredError):
+        _admission_injector(method)(None)
+    assert billed == ["tenant-1"]
 
 
 @pytest.mark.parametrize("method", _ENDPOINTS)
@@ -160,7 +157,6 @@ def test_workflow_run_archive_endpoint_allows_admitted_role_when_rbac_is_enabled
     apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
     account_with_tenant = AccountWithTenant(account=account, tenant_id="tenant-1")
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: account_with_tenant)
-    monkeypatch.setattr("controllers.console.wraps.current_account_with_tenant", lambda: account_with_tenant)
 
     def get_workspace_plan(tenant_id: str) -> CloudPlan:
         assert tenant_id == "tenant-1"
@@ -194,7 +190,6 @@ def test_workflow_run_archive_role_permissions_when_rbac_is_disabled(
     apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
     identity = AccountWithTenant(account=_account(role), tenant_id="tenant-1")
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
-    monkeypatch.setattr("controllers.console.wraps.current_account_with_tenant", lambda: identity)
     monkeypatch.setattr(
         "controllers.console.wraps.FeatureService.get_workspace_plan", lambda _tenant_id: CloudPlan.TEAM
     )

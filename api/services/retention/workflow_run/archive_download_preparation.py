@@ -26,8 +26,8 @@ import pyarrow.compute as pc
 import pyarrow.csv as pa_csv
 import pyarrow.parquet as pq
 
-from core.helper.csv_sanitizer import CSVSanitizer
 from libs.archive_storage import ArchiveStorage
+from libs.csv_sanitizer import CSVSanitizer
 from services.retention.workflow_run.archive_bundle_index import (
     ARCHIVE_BUNDLE_ROOT_PREFIX,
     ArchiveBundleManifest,

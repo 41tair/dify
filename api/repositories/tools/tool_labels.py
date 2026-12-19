@@ -3,7 +3,7 @@
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from core.tools.entities.tool_entities import ToolProviderType
+from enums.tool import ToolProviderType
 from models.tools import ToolLabelBinding
 
 

@@ -1,6 +1,7 @@
 """Shared Console admission and responses for CSV exports."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from functools import wraps
 from http import HTTPStatus
 from itertools import chain
@@ -9,23 +10,33 @@ from uuid import UUID
 
 from flask import Response
 from pydantic import BaseModel, Field, ValidationError
+from werkzeug.exceptions import Forbidden, NotFound, ServiceUnavailable
 
-from configs import dify_config
-from controllers.common.errors import ForbiddenError, InvalidArgumentError
+from controllers.common.errors import ForbiddenError, InvalidArgumentError, PaidPlanRequiredError, UnauthorizedError
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
 from controllers.common.schema import query_params_from_request
+from controllers.console.app.error import AppNotFoundError
 from controllers.console.flask_admission import console_account_admission
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
-from extensions.ext_mail import is_enabled as is_mail_enabled
+from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
-from models.account import TenantStatus
+from services.agent.errors import AgentNotFoundError
+from services.agent.observability_contracts import AgentObservabilityNotFoundError
+from services.errors.app import ConsoleAppNotFoundError
+from services.errors.base import NoPermissionError
+from services.errors.billing import BillingError
+from services.retention.log_export_access import LogExportForbiddenError, LogExportPlanRequiredError, download_workspace
+from services.retention.log_export_preferences import LogExportMailUnavailableError
+from services.retention.log_export_results import (
+    InvalidLogExportKindError,
+    LogExportTargetDeniedError,
+    LogExportTargetMissingError,
+)
 from services.retention.log_export_task import (
     LogExportDownload,
     LogExportKind,
-    LogExportStatus,
     LogExportTask,
-    LogExportTaskNotFoundError,
 )
 
 
@@ -59,19 +70,10 @@ def log_export_file_admission[T, **P, R](
 
             role = None
             if query.workspace_id is not None:
-                workspace_id = str(query.workspace_id)
-                workspace = application_services().workspaces.management.find_membership(
-                    context.account_id, workspace_id
-                )
-                if (
-                    workspace is None
-                    or workspace.status != TenantStatus.NORMAL
-                    or workspace.role is None
-                    or not TenantAccountRole.is_valid_role(workspace.role)
-                ):
-                    raise ForbiddenError()
-                role = TenantAccountRole(workspace.role)
-                context = context._replace(active_workspace_id=workspace.id)
+                with log_export_errors():
+                    context, role = download_workspace(
+                        context, str(query.workspace_id), application_services().workspaces.management.find_membership
+                    )
 
             enforce_rbac_checks(
                 tenant_id=context.active_workspace_id,
@@ -100,41 +102,50 @@ def log_export_file_response(download: LogExportDownload, *, filename: str) -> R
     return response
 
 
-def _log_export_email_is_available() -> bool:
-    """Check for configured mail and a public Console web URL to put in the email."""
-    return is_mail_enabled() and bool(dify_config.CONSOLE_WEB_URL)
+def export_role(role: TenantAccountRole | None = None) -> TenantAccountRole | None:
+    """Read the active Console role only when download admission did not supply a target role."""
+    return role if role is not None else current_account_with_tenant().account.role
+
+
+@contextmanager
+def log_export_errors() -> Generator[None]:
+    """Translate access failures while keeping workspace, RBAC and missing-resource responses distinct."""
+    try:
+        yield
+    except LogExportForbiddenError as exc:
+        raise ForbiddenError() from exc
+    except LogExportPlanRequiredError as exc:
+        raise PaidPlanRequiredError() from exc
+    except BillingError as exc:
+        raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+    except ConsoleAppNotFoundError as exc:
+        raise AppNotFoundError(str(exc)) from exc
+    except AgentObservabilityNotFoundError as exc:
+        raise AgentNotFoundError from exc
+    except NoPermissionError as exc:
+        raise UnauthorizedError(str(exc)) from exc
+    except InvalidLogExportKindError as exc:
+        raise InvalidArgumentError("Invalid log export kind.") from exc
+    except LogExportTargetDeniedError as exc:
+        raise Forbidden() from exc
+    except LogExportTargetMissingError as exc:
+        raise NotFound() from exc
 
 
 def log_export_status_email_preference[FiltersT](
     task: LogExportTask[FiltersT], *, account_id: str, export_kind: LogExportKind
 ) -> dict[str, object]:
     """Expose the private preference only to the requester when mail is configured."""
-    if (
-        task.requested_by != account_id
-        or task.status in (LogExportStatus.FAILED, LogExportStatus.CANCELED)
-        or not _log_export_email_is_available()
-    ):
-        return {}
-    state = application_services().log_export_email_notifications.get_state(
-        tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id, export_kind=export_kind
-    )
-    return {"email_notification": state.value}
+    state = application_services().log_export_preferences.read(task, account_id, export_kind)
+    return {} if state is None else {"email_notification": state.value}
 
 
 def update_log_export_email_preference[FiltersT](
     task: LogExportTask[FiltersT], *, account_id: str, export_kind: LogExportKind, enabled: bool
 ) -> tuple[dict[str, object], HTTPStatus, dict[str, str]]:
     """Update the admitted requester's preference and queue mail if the file is ready."""
-    if task.requested_by != account_id:
-        raise LogExportTaskNotFoundError()
-    if not _log_export_email_is_available():
-        raise ForbiddenError("Email notifications are not available.")
-    state = application_services().log_export_email_notifications.set_enabled(
-        tenant_id=task.tenant_id,
-        app_id=task.app_id,
-        task_id=task.task_id,
-        export_kind=export_kind,
-        requested_by=account_id,
-        enabled=enabled,
-    )
+    try:
+        state = application_services().log_export_preferences.update(task, account_id, export_kind, enabled=enabled)
+    except LogExportMailUnavailableError as exc:
+        raise ForbiddenError("Email notifications are not available.") from exc
     return {"email_notification": state.value}, HTTPStatus.OK, {"Cache-Control": "no-store"}

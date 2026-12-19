@@ -23,7 +23,6 @@ from werkzeug.test import TestResponse
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.common.rbac import RBAC_CHECKS_ATTR, PlainApp, RBACCheck, RBACPermission
 from controllers.console import wraps as console_wraps
-from controllers.console.app import conversation_log_export as conversation_log_export_controller
 from controllers.console.app.conversation import (
     ChatConversationApi,
     ChatConversationIdentityOptionsApi,
@@ -39,6 +38,8 @@ from controllers.console.app.conversation_log_export import (
 )
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
+from extensions.application_services.retention import export_mail_available
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
 from extensions.storage.storage_type import StorageType
@@ -57,9 +58,13 @@ from models.utils.file_input_compat import restore_input_files
 from repositories.conversation_repository import ConversationRepository
 from services.conversation_query_service import ConversationQueryService
 from services.entities.conversation_entities import ConsoleConversationLogFilters
+from services.feature_service import FeatureService
 from services.message_query_adapters import MessageFileResolver
 from services.retention import log_export_storage as log_export_storage_module
 from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
+from services.retention.log_export_access import LogExportAccess
+from services.retention.log_export_email import LogExportEmailNotifications
+from services.retention.log_export_preferences import LogExportPreferences
 from services.retention.log_export_storage import open_log_export_csv, store_console_log_export_csv
 from services.retention.log_export_task import (
     ConversationLogExportStatus,
@@ -70,7 +75,9 @@ from services.retention.log_export_task import (
     LogExportTaskService,
 )
 from services.retention.log_export_task_cache import RedisLogExportTasks
+from services.setup_service import SetupService
 from tasks.log_export_tasks import dispatch_log_export_head
+from tasks.mail_log_export_task import dispatch_log_export_email
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.log_export_fixtures import LogExportArchiveStorageIo, LogExportRedisIo, LogExportStorageIo
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_end_user, make_message
@@ -81,6 +88,9 @@ _CREATED_AT = datetime(2024, 1, 15, 6, 30, 0)
 
 @dataclass(frozen=True)
 class _Services:
+    setup: SetupService
+    log_export_access: LogExportAccess
+    log_export_preferences: LogExportPreferences
     conversation_queries: ConversationQueryService
     conversation_log_exports: LogExportTaskService[ConsoleConversationLogFilters]
 
@@ -168,6 +178,7 @@ class _Harness:
 
 @pytest.fixture
 def harness(
+    account_application_services: ApplicationServices,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
@@ -227,6 +238,12 @@ def harness(
 
     conversations = ConversationRepository(session_factory=factory)
     app.extensions["application_services"] = _Services(
+        setup=account_application_services.setup,
+        log_export_access=LogExportAccess(FeatureService.can_export_logs),
+        log_export_preferences=LogExportPreferences(
+            store=LogExportEmailNotifications(redis=state.redis.client, dispatch=dispatch_log_export_email),
+            available=export_mail_available,
+        ),
         conversation_queries=ConversationQueryService(
             files=MessageFileResolver(),
             conversations=conversations,
@@ -267,7 +284,7 @@ def harness(
 @pytest.fixture
 def created_export(harness: _Harness, monkeypatch: pytest.MonkeyPatch) -> tuple[str, ConversationLogExportTask]:
     """Create an admitted export and expose its persisted Redis key and task."""
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: True)
     response = harness.post_export({"keyword": "internal filter"})
     assert response.status_code == 202
     key = harness.task_key(response.get_json()["task_id"])
@@ -345,7 +362,7 @@ def test_conversation_export_preview_counts_all_messages_in_matched_conversation
     expected_messages: int,
 ) -> None:
     harness.mode(mode)
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: True)
     matched = _conversation(harness, query="Needle", created_at=_CREATED_AT - timedelta(days=1))
     second = _conversation(harness, query="Needle", updated_at=_CREATED_AT.replace(second=59, microsecond=999_999))
     debug = _conversation(harness, query="Needle", invoke_from="debugger")
@@ -402,7 +419,7 @@ def test_list_and_export_preview_filter_by_selected_identities(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch, kind: _Kind, mode: AppMode
 ) -> None:
     harness.mode(mode)
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: True)
     selected_user_ids = [str(uuid4()), str(uuid4())]
     first, second = _conversation(harness), _conversation(harness)
     account = _conversation(harness, invoke_from="explore")
@@ -519,7 +536,7 @@ def test_app_logs_support_identity_search_preview_and_export(
 ) -> None:
     """Use the same scoped endpoints for each exportable app mode."""
     harness.mode(mode)
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: True)
     log = _conversation(harness)
     _conversation(harness)
     end_user_id = str(uuid4())
@@ -549,7 +566,7 @@ def test_app_logs_support_identity_search_preview_and_export(
 
 @pytest.mark.parametrize("kind", ["chat", "completion", "export-preview"])
 def test_log_identity_filters_require_uuids(harness: _Harness, monkeypatch: pytest.MonkeyPatch, kind: _Kind) -> None:
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: True)
     if kind == "completion":
         harness.mode(AppMode.COMPLETION)
     response = harness.get(kind, query={"end_user_ids": ["invalid-user-id"]})
@@ -595,7 +612,7 @@ def test_conversation_export_checks_role_and_mode_before_billing(
         pytest.fail("Role and app mode must be checked before billing.")
 
     monkeypatch.setattr("controllers.console.flask_admission.enforce_rbac_checks", allow_logs)
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", unexpected_billing)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", unexpected_billing)
 
     response = harness.post_export({}) if create else harness.get("export-preview")
     assert response.status_code == status
@@ -621,7 +638,7 @@ def test_conversation_export_checks_paid_plan_only_in_cloud(
         assert tenant_id == harness.tenant.id
         return False
 
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", unpaid)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", unpaid)
     response = harness.post_export({}) if create else harness.get("export-preview")
     if edition == DeploymentEdition.CLOUD:
         assert response.status_code == 403
@@ -640,7 +657,7 @@ def test_create_conversation_log_export_persists_normalized_filters(
 ) -> None:
     """Store the caller, owned app and UTC filter bounds before acknowledging an export."""
     harness.mode(AppMode.ADVANCED_CHAT)
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: True)
 
     def assert_saved_before_publish(tenant_id: str) -> None:
         latest = f"conversation_log_export_latest:{{{tenant_id}}}:{harness.target.id}:{harness.account.id}"
@@ -693,7 +710,7 @@ def test_prepare_conversation_log_export_includes_the_end_of_the_local_day(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch, log_export_storage: LogExportStorageIo
 ) -> None:
     """Write records through the final microsecond of the submitted day in the account timezone."""
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: True)
     end = datetime(2024, 1, 15, 15, 59, 59, 999_999)
     included = _conversation(harness, created_at=end)
     _conversation(harness, created_at=end + timedelta(microseconds=1))
@@ -722,7 +739,7 @@ def test_create_conversation_log_export_keeps_queued_task_after_publish_failure(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch, log_export_publish: Mock
 ) -> None:
     """Preserve the admitted export for a delivery retry after a broker error."""
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: True)
     harness.dispatch.side_effect = partial(dispatch_log_export_head, redis=harness.redis.client)
     log_export_publish.side_effect = OSError("broker unavailable")
 
@@ -775,7 +792,7 @@ def test_get_latest_export_is_scoped_to_the_authenticated_account_and_app(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Recover the caller's newest live task with its filters and scoped identity labels."""
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: True)
     assert harness.get("export-latest").get_json() == {"task": None}
     first = harness.post_export({})
     assert first.status_code == 202
@@ -892,7 +909,7 @@ def test_get_conversation_log_export_status_checks_access_before_redis(
             select(TenantAccountJoin).where(TenantAccountJoin.tenant_id == harness.tenant.id)
         ).one()
         membership.role = role
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: paid)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: paid)
 
     response = harness.get_export_file(task.task_id) if file_download else harness.get_export_status(task.task_id)
 
@@ -1052,7 +1069,7 @@ def test_create_conversation_log_export_rejects_unsupported_requests(
 ) -> None:
     """Reject malformed filters and app modes without an exporter before writing Redis."""
     harness.mode(mode)
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: True)
     response = harness.post_export(payload)
     assert response.status_code == status
     assert response.get_json()["code"] == code
@@ -1064,7 +1081,7 @@ def test_conversation_export_preview_reports_count_query_timeout(
     harness: _Harness, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     harness.mode(AppMode.ADVANCED_CHAT)
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: True)
 
     @event.listens_for(sqlite_engine, "before_cursor_execute")
     def cancel_count(_conn: Connection, _cursor: object, statement: str, *_: object) -> None:
@@ -1170,7 +1187,7 @@ def test_invalid_date_range_is_precise_400(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch, kind: _Kind, query: dict[str, str | int]
 ) -> None:
     harness.mode(AppMode.COMPLETION if kind == "completion" else AppMode.CHAT)
-    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _: True)
     response = harness.get(kind, query=query)
     assert response.status_code == 400
     assert response.get_json()["code"] == "invalid_param"

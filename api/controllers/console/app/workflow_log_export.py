@@ -29,14 +29,16 @@ from controllers.console.app.error import (
 )
 from controllers.console.app.log_export_response import (
     LogExportFileQuery,
+    export_role,
+    log_export_errors,
     log_export_file_admission,
     log_export_file_response,
     log_export_status_email_preference,
     update_log_export_email_preference,
 )
-from controllers.console.app.workflow_app_log import WorkflowLogValidationError, get_workflow_log_scope
+from controllers.console.app.workflow_app_log import WorkflowLogValidationError
 from controllers.console.flask_admission import console_account_admission
-from controllers.console.wraps import RBACPermission, is_cloud_edition_billing_paid_plan, model_validate
+from controllers.console.wraps import RBACPermission, model_validate
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -53,10 +55,8 @@ from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import ensure_naive_utc
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
-from services.feature_service import FeatureService
-from services.retention.log_export_email import LogExportEmailState
+from services.retention.log_export_preferences import LogExportEmailState
 from services.retention.log_export_task import (
     LogExportFileNotFoundError,
     LogExportIdentityLabel,
@@ -156,15 +156,12 @@ class WorkflowLogExportLatestResponse(ResponseModel):
 def _resolve_log_export_scope(
     request_context: RequestContext, app_id: UUID, *, role: TenantAccountRole | None = None
 ) -> WorkflowLogScope:
-    """Require an admitted workspace Owner or Admin, a Workflow app, and any Cloud export entitlement."""
-    if not TenantAccountRole.is_privileged_role(
-        role if role is not None else current_account_with_tenant().account.role
-    ):
-        raise ForbiddenError()
-    scope = get_workflow_log_scope(request_context, app_id)
-    if FeatureService.requires_paid_plan_for_log_export() and not is_cloud_edition_billing_paid_plan(scope.tenant_id):
-        raise PaidPlanRequiredError()
-    return scope
+    """Translate access errors for the admitted App before parsing export filters."""
+    services = application_services()
+    with log_export_errors():
+        return services.log_export_access.app_scope(
+            request_context, export_role(role), str(app_id), services.workflow_app_logs.get_log_scope
+        )
 
 
 register_schema_models(console_ns, WorkflowLogExportCreatePayload, LogExportEmailNotificationPayload)

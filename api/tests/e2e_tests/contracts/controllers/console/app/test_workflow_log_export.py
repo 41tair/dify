@@ -24,7 +24,9 @@ from controllers.console.app import workflow_app_log, workflow_log_export
 from controllers.console.workspace import log_export_results
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
-from extensions.application_services.rbac import RBACServices
+from extensions.application_services.rbac import RBACServices, build_rbac_resource_queries, rbac_admission
+from extensions.application_services.retention import export_mail_available
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
 from extensions.storage.storage_type import StorageType
@@ -37,8 +39,12 @@ from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.model import AppMode, DifySetup
 from models.workflow import WorkflowAppLogCreatedFrom, WorkflowType
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
+from services.feature_service import FeatureService
 from services.retention import log_export_storage as log_export_storage_module
+from services.retention.log_export_access import LogExportAccess
 from services.retention.log_export_email import LogExportEmailNotifications
+from services.retention.log_export_preferences import LogExportPreferences
+from services.retention.log_export_results import ExportTarget, LogExportResultService
 from services.retention.log_export_storage import open_log_export_csv, store_console_log_export_csv
 from services.retention.log_export_task import (
     LogExportKind,
@@ -50,6 +56,7 @@ from services.retention.log_export_task import (
 )
 from services.retention.log_export_task_cache import RedisLogExportTasks
 from services.retention.workflow_run.log_export_csv import WorkflowLogCsvWriter
+from services.setup_service import SetupService
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from tasks.log_export_tasks import dispatch_log_export_head, prepare_log_export_task
@@ -78,10 +85,13 @@ class _ResultIndex:
 
 @dataclass(frozen=True)
 class _Services:
+    setup: SetupService
     workflow_app_logs: WorkflowAppLogQueryService
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
     log_export_email_notifications: LogExportEmailNotifications
-    log_export_results: _ResultIndex
+    log_export_results: LogExportResultService
+    log_export_access: LogExportAccess
+    log_export_preferences: LogExportPreferences
     rbac: RBACServices | None = None
 
 
@@ -126,6 +136,7 @@ class _ExportClient:
 
 @pytest.fixture
 def export_client(
+    account_application_services: ApplicationServices,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
@@ -215,23 +226,33 @@ def export_client(
     storage.save_from_path.side_effect = save_from_path
     logs = WorkflowAppLogQueryService(logs=WorkflowAppLogQueryRepository(session_factory=sqlite_session_factory))
     result_index = _ResultIndex()
+    access = LogExportAccess(FeatureService.can_export_logs)
+    email = LogExportEmailNotifications(redis=redis.client, dispatch=dispatch_log_export_email)
+    exports = LogExportTaskService(
+        task_type=WorkflowLogExportTask,
+        tasks=RedisLogExportTasks(
+            redis=redis.client, task_type=WorkflowLogExportTask, export_kind=LogExportKind.WORKFLOW
+        ),
+        dispatch=partial(dispatch_log_export_head, redis=redis.client),
+        storage_prefix="workflow-log-exports",
+        store_csv=store_console_log_export_csv,
+        write_csv=WorkflowLogCsvWriter(logs=logs).write_csv,
+        open_csv=open_log_export_csv,
+    )
     app.extensions["application_services"] = _Services(
+        setup=account_application_services.setup,
         workflow_app_logs=logs,
-        log_export_results=result_index,
-        log_export_email_notifications=LogExportEmailNotifications(
-            redis=redis.client, dispatch=dispatch_log_export_email
+        log_export_results=LogExportResultService(
+            index=result_index,
+            access=access,
+            admission=rbac_admission,
+            resources=build_rbac_resource_queries(database_client=sqlite_session_factory),
+            targets={LogExportKind.WORKFLOW: ExportTarget(logs.get_log_scope, exports)},
         ),
-        workflow_log_exports=LogExportTaskService(
-            task_type=WorkflowLogExportTask,
-            tasks=RedisLogExportTasks(
-                redis=redis.client, task_type=WorkflowLogExportTask, export_kind=LogExportKind.WORKFLOW
-            ),
-            dispatch=partial(dispatch_log_export_head, redis=redis.client),
-            storage_prefix="workflow-log-exports",
-            store_csv=store_console_log_export_csv,
-            write_csv=WorkflowLogCsvWriter(logs=logs).write_csv,
-            open_csv=open_log_export_csv,
-        ),
+        log_export_access=access,
+        log_export_preferences=LogExportPreferences(store=email, available=export_mail_available),
+        log_export_email_notifications=email,
+        workflow_log_exports=exports,
     )
     api = ExternalApi(app)
     path = "/apps/<uuid:app_id>/workflow-log-exports"
@@ -256,10 +277,7 @@ def export_client(
         session["_fresh"] = True
     token = generate_csrf_token(account.id)
     client.set_cookie(COOKIE_NAME_CSRF_TOKEN, token)
-    with (
-        patch.object(workflow_log_export, "is_cloud_edition_billing_paid_plan", return_value=True) as paid,
-        patch.object(log_export_results, "is_cloud_edition_billing_paid_plan", paid),
-    ):
+    with patch.object(FeatureService, "is_paid_cloud_workspace", return_value=True) as paid:
         yield _ExportClient(
             client,
             {HEADER_NAME_CSRF_TOKEN: token},
