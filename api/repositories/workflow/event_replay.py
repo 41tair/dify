@@ -24,7 +24,7 @@ class MessageContext:
 
 
 @dataclass(frozen=True)
-class LegacyFormSnapshot:
+class V1FormSnapshot:
     dispositions_by_form_id: Mapping[str, FormDisposition]
     expiration_times_by_form_id: Mapping[str, int]
     display_in_ui_by_form_id: Mapping[str, bool]
@@ -57,10 +57,10 @@ def waiting_forms(
     run_id: str,
     form_ids: Sequence[str],
     surface: HumanInputSurface,
-) -> LegacyFormSnapshot:
+) -> V1FormSnapshot:
     """Read only waiting V1 forms of this run and their surface-specific recipients in one short session."""
     if not form_ids:
-        return LegacyFormSnapshot({}, {}, {})
+        return V1FormSnapshot({}, {}, {})
     stmt = select(HumanInputForm.id, HumanInputForm.expiration_time, HumanInputForm.form_definition).where(
         HumanInputForm.tenant_id == tenant_id,
         HumanInputForm.app_id == app_id,
@@ -83,4 +83,4 @@ def waiting_forms(
             if expiration_times
             else {}
         )
-    return LegacyFormSnapshot(dispositions, expiration_times, display)
+    return V1FormSnapshot(dispositions, expiration_times, display)
