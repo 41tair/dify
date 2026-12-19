@@ -60,7 +60,7 @@ class AppVersionListApi(Resource):
         returns=(HTTPStatus.OK, VersionListResponse, "Version list"),
     )
     def get(self, ctx: AppRequestContext, app_id: str, *, query: VersionListQuery):
-        """Return published summaries and a next-page hint only when another page exists."""
+        # Return published summaries and a next-page hint only when another page exists.
         try:
             workflows, has_more = application_services().workflow_versions.queries.published_history(
                 ctx, VersionQuery(query.page, query.limit, query.named_only)
@@ -98,7 +98,7 @@ class AppVersionRestoreApi(Resource):
         returns=(HTTPStatus.OK, RestoreResponse, "Restored into the draft"),
     )
     def post(self, ctx: AppCallerContext, app_id: str, version_id: str):
-        """Validate the ID before restoring and return the token used by DSL imports."""
+        # Validate the ID before restoring and return the token used by DSL imports.
         version_id = require_uuid(version_id, not_found=VersionNotFound)
         try:
             draft = application_services().workflow_versions.restore(ctx, version_id, ctx.caller_id, RevisionKind.DSL)
@@ -126,7 +126,7 @@ class ReleaseCheckApi(Resource):
         returns=(HTTPStatus.OK, ReleaseCheckResponse, "Release check"),
     )
     def get(self, ctx: AppRequestContext, app_id: str):
-        """Render readiness, diagnostics and mode-specific next actions for the admitted app."""
+        # Render readiness, diagnostics and mode-specific next actions for the admitted app.
         try:
             result = application_services().workflow_versions.check_release(ctx)
         except DraftMissingError as exc:

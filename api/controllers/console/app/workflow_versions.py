@@ -48,7 +48,7 @@ class PublishedWorkflowQuery(Resource):
     @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
     @console_app_admission(modes=_MODES)
     def get(self, context: RequestContext, app: AppRequestContext):
-        """Return an admitted app's active version or JSON null when unpublished."""
+        """Get published workflow."""
         try:
             version = application_services().workflow_versions.queries.published(app)
         except ConsoleAppNotFoundError as exc:
@@ -72,7 +72,7 @@ class PublishedAllWorkflowApi(Resource):
     @console_app_admission(modes=_MODES)
     @model_validate(WorkflowListQuery)
     def get(self, args: WorkflowListQuery, context: RequestContext, app: AppRequestContext):
-        """Return one editor page. Filtering by another user is forbidden."""
+        """Get published workflows."""
         try:
             items, more = application_services().workflow_versions.editor_history(
                 app, context.account_id, VersionQuery(args.page, args.limit, args.named_only, args.user_id)
@@ -99,7 +99,7 @@ class DraftWorkflowRestoreApi(Resource):
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()))
     def post(self, context: RequestContext, app: AppRequestContext, workflow_id: str):
-        """Restore an admitted publication and return the graph hash used for the next editor save."""
+        # Restore an admitted publication and return the graph hash used for the next editor save.
         try:
             restored = application_services().workflow_versions.restore(
                 app, workflow_id, context.account_id, RevisionKind.GRAPH
