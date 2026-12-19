@@ -9,6 +9,7 @@ import pytest
 from flask import Flask
 from sqlalchemy.orm import Session
 
+from adapters.files.signature import verify_plugin_file_signature
 from controllers.inner_api.plugin.plugin import (
     PluginDownloadFileRequestApi,
     PluginFetchAppInfoApi,
@@ -30,7 +31,6 @@ from services.plugin.invocation_contracts import (
     RequestInvokeTextEmbedding,
     RequestListModels,
 )
-from services.plugin.upload_signature import verify_plugin_file_signature
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_tenant
 
