@@ -6,6 +6,7 @@ from typing import Protocol
 
 from enums import WorkflowKind
 from machinery.context import AppRequestContext, RequestContext
+from services.errors.app import DraftChangedError
 from services.workflow.draft import WorkflowDraftService
 from services.workflow.publication_contracts import (
     ConvertedApp,
@@ -16,6 +17,9 @@ from services.workflow.publication_contracts import (
     WorkflowPublishEntitlement,
 )
 from services.workflow.version_contracts import EditorVersion
+
+# Allow a transient edit without looping on external preflight when the draft keeps changing.
+_MAX_PUBLISH_ATTEMPTS = 3
 
 
 class PublicationStore(Protocol):
@@ -64,11 +68,14 @@ class WorkflowPublicationService:
 
     def publish(self, app: AppRequestContext, account_id: str, command: PublishVersion) -> PublishReceipt:
         """Preserve evaluator kind on ordinary publishes and compute advisory warnings only after commit."""
-        published = None
-        while published is None:
+        for _ in range(_MAX_PUBLISH_ATTEMPTS):
             kind = WorkflowKind.EVALUATION if command.evaluation else self.store.active_kind(app)
             entitlement = self.authorize(app.tenant_id, kind == WorkflowKind.EVALUATION)
             published = self.store.publish(app, account_id, command, kind, entitlement)
+            if published is not None:
+                break
+        else:
+            raise DraftChangedError()
         warning = None if command.evaluation else self.warning(published.graph)
         return PublishReceipt(published.created_at, warning)
 

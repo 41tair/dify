@@ -34,7 +34,7 @@ class WorkflowHashNotEqualError(Exception):
 
 
 class DraftChangedError(Exception):
-    """The draft no longer matches the export an overwrite is based on."""
+    """The current draft no longer matches the snapshot used to prepare an overwrite or publication."""
 
 
 class AppImportListModeMismatchError(Exception):
