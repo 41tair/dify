@@ -141,6 +141,7 @@ def console_account_admission[T, **P, R](
     billing_rate_limit: str | None = None,
     require_oauth_bearer_enabled: bool = False,
     allowed_roles: frozenset[TenantAccountRole] | None = None,
+    required_workspace_role: Callable[[TenantAccountRole | None], bool] | None = None,
     rbac_checks: Sequence[RBACCheck] | None = None,
     require_active_workspace: bool = True,
 ) -> Callable[
@@ -157,6 +158,8 @@ def console_account_admission[T, **P, R](
     Model settings require the membership role before workspace resolution and initialization.
     With initialize_after the route selects whether initialization precedes or follows RBAC.
     Existing routes retain their ordinary initialization-first order.
+    ``allowed_roles`` applies when RBAC is off. ``required_workspace_role`` is a mandatory
+    workspace role check in either mode, before any RBAC grant or handler invocation.
 
     With ``require_active_workspace=False`` an account without a current workspace is admitted
     with an empty ``active_workspace_id``; role, RBAC and paid plan checks require a workspace.
@@ -165,7 +168,9 @@ def console_account_admission[T, **P, R](
         raise ValueError("Unknown initialization order.")
     if initialize_after is not None and (not require_initialized or not require_active_workspace or not allowed_roles):
         raise ValueError("Delayed initialization requires a workspace role check and account initialization.")
-    if not require_active_workspace and (allowed_roles is not None or rbac_checks is not None or require_paid_plan):
+    if not require_active_workspace and (
+        allowed_roles is not None or required_workspace_role is not None or rbac_checks is not None or require_paid_plan
+    ):
         raise ValueError("Workspace role and paid plan checks require an active workspace.")
 
     def decorator(
@@ -189,6 +194,8 @@ def console_account_admission[T, **P, R](
                     raise AccountNotInitializedError()
                 account = signed_in
                 tenant_id = current_tenant_id or ""
+            if required_workspace_role is not None and not required_workspace_role(account.role):
+                raise Forbidden()
             if allowed_roles is not None and not rbac_admission.enabled and account.role not in allowed_roles:
                 raise Forbidden()
             if initialize_after is not None and not tenant_id:

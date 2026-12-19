@@ -6160,6 +6160,23 @@ forbidden_modules =
     tasks
     werkzeug
 
+[importlinter:contract:console-human-input-and-knowledge-fs-admission]
+name = Console Human Input management and KnowledgeFS availability take identity from Console admission
+type = forbidden
+source_modules =
+    controllers.console.human_input_v2.admission
+    controllers.console.human_input_v2.channel
+    controllers.console.human_input_v2.contact
+    controllers.console.knowledge_fs.features
+forbidden_modules =
+    controllers.console.wraps
+    core
+    libs.login
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:human-input-channel-transport]
 name = Human Input channel handlers and configuration tokens use application and domain contracts
 type = forbidden

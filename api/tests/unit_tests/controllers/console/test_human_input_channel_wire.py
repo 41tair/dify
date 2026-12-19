@@ -21,7 +21,6 @@ from domain.human_input_v2.credential_test import (
 from domain.human_input_v2.values import IMChannelId
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
-from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
 from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
@@ -32,6 +31,7 @@ from services.human_input_v2.errors import (
     ReplacementRequiredError,
 )
 from services.human_input_v2.workspace_channels import WorkspaceChannels
+from tests.helpers.unit.model_factories import make_tenant
 
 _CHANNEL_ID = "00000000-0000-0000-0000-000000000001"
 _BASE_PATH = "/console/api/workspaces/current/human-input/v2"
@@ -80,6 +80,7 @@ def console_app() -> Flask:
 def wire_app(console_app: Flask, monkeypatch: pytest.MonkeyPatch) -> Flask:
     account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
     account.id = "account-1"
+    account._current_tenant = make_tenant(tenant_id="workspace-1")
     account.role = TenantAccountRole.OWNER
     _is_setup_completed.mark_success()
 
@@ -87,10 +88,6 @@ def wire_app(console_app: Flask, monkeypatch: pytest.MonkeyPatch) -> Flask:
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
     monkeypatch.setattr(dify_config, "RBAC_ENABLED", True)
     monkeypatch.setattr("libs.login.current_user", LocalProxy(lambda: account))
-    monkeypatch.setattr(
-        "controllers.console.wraps.current_account_with_tenant",
-        lambda: AccountWithTenant(account=account, tenant_id="workspace-1"),
-    )
     return console_app
 
 

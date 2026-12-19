@@ -273,6 +273,10 @@ class TestCurrentContextInjection:
             flask_admission.console_account_admission(
                 require_active_workspace=False, allowed_roles=frozenset({TenantAccountRole.OWNER})
             )
+        with pytest.raises(ValueError, match="active workspace"):
+            flask_admission.console_account_admission(
+                require_active_workspace=False, required_workspace_role=TenantAccountRole.is_privileged_role
+            )
 
     def test_console_email_registration_admission_checks_features_once(self):
         with (

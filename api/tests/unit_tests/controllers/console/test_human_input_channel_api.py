@@ -23,6 +23,7 @@ from domain.human_input_v2.values import AccountId, DirectoryScope, EmailProvide
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from libs.exception import BaseHTTPException
+from machinery.context import RequestContext
 from models.account import Account, AccountStatus, TenantAccountRole
 from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
@@ -37,6 +38,9 @@ from services.human_input_v2.im_channel_contracts import IMChannelStatus, IMChan
 from services.human_input_v2.workspace_channels import WorkspaceChannels
 from tests.helpers.unit.model_factories import make_tenant
 
+_CONTEXT = RequestContext(
+    request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="workspace-1"
+)
 _CANONICAL_ROUTES = {
     "/workspaces/current/human-input/v2/channel-providers": {"GET"},
     "/workspaces/current/human-input/v2/channels": {"GET"},
@@ -201,7 +205,7 @@ def test_kind_mismatch_is_a_generic_not_found_response(
     with app.test_request_context(method="GET"), pytest.raises(BaseHTTPException) as error_info:
         unwrap(module.EmailChannelApi.get)(
             module.EmailChannelApi(),
-            "workspace-1",
+            _CONTEXT,
             UUID("00000000-0000-0000-0000-000000000001"),
         )
 
@@ -257,8 +261,7 @@ def test_email_create_translates_expected_errors_with_cause(
     ):
         unwrap(module.EmailChannelCreateApi.post)(
             module.EmailChannelCreateApi(),
-            "workspace-1",
-            "account-1",
+            _CONTEXT,
         )
 
     assert error_info.value.code == expected_status
@@ -326,8 +329,7 @@ def test_im_update_translates_conflicts_with_cause(
     ):
         unwrap(module.IMChannelApi.put)(
             module.IMChannelApi(),
-            "workspace-1",
-            "account-1",
+            _CONTEXT,
             UUID(str(channel_id)),
         )
 
@@ -377,7 +379,7 @@ def test_im_update_decodes_the_opaque_version_before_calling_the_owner(
         ),
         pytest.raises(BaseHTTPException) as error_info,
     ):
-        unwrap(module.IMChannelApi.put)(module.IMChannelApi(), "workspace-1", "account-1", UUID(str(channel_id)))
+        unwrap(module.IMChannelApi.put)(module.IMChannelApi(), _CONTEXT, UUID(str(channel_id)))
 
     assert error_info.value.error_code == "replacement_required"
 
@@ -409,8 +411,7 @@ def test_unexpected_provider_error_is_not_rewrapped(
     ):
         unwrap(module.EmailChannelCreateApi.post)(
             module.EmailChannelCreateApi(),
-            "workspace-1",
-            "account-1",
+            _CONTEXT,
         )
 
     assert error_info.value is service_error
@@ -458,8 +459,7 @@ def test_create_returns_the_resulting_canonical_summary(
     ):
         response = unwrap(module.EmailChannelCreateApi.post)(
             module.EmailChannelCreateApi(),
-            "workspace-1",
-            "account-1",
+            _CONTEXT,
         )
 
     assert response == {
@@ -506,7 +506,7 @@ def test_email_candidate_test_delegates_the_submitted_candidate_without_a_recipi
     ):
         response = unwrap(module.EmailChannelTestApi.post)(
             module.EmailChannelTestApi(),
-            "workspace-1",
+            _CONTEXT,
         )
 
     assert response == {
@@ -557,7 +557,7 @@ def test_channel_collection_aggregates_configured_owner_snapshots(
     monkeypatch.setattr(channels, "email", EmailOwner())
     monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
 
-    response = unwrap(module.ListChannelsApi.get)(module.ListChannelsApi(), "workspace-1", "account-1")
+    response = unwrap(module.ListChannelsApi.get)(module.ListChannelsApi(), _CONTEXT)
 
     assert isinstance(response, dict)
     assert [channel["kind"] for channel in response["channels"]] == ["email", "im"]
@@ -585,7 +585,7 @@ def test_channel_collection_omits_unconfigured_owner_snapshots(
     monkeypatch.setattr(channels, "email", EmailOwner())
     monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
 
-    response = unwrap(module.ListChannelsApi.get)(module.ListChannelsApi(), "workspace-1", "account-1")
+    response = unwrap(module.ListChannelsApi.get)(module.ListChannelsApi(), _CONTEXT)
 
     assert response == {"channels": []}
 

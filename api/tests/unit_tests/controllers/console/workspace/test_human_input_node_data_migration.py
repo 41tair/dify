@@ -11,8 +11,6 @@ from typing import Never
 import pytest
 from flask import Flask
 from pydantic import ValidationError
-from werkzeug.exceptions import Forbidden
-from werkzeug.local import LocalProxy
 
 from controllers.console.human_input_v2.contact import NodeDataMigrationAPI
 from core.workflow.nodes.human_input_v2.form_compiler import compile_resolved_form
@@ -36,7 +34,7 @@ from extensions.ext_application_services import ApplicationServices
 from graphon.file.enums import FileTransferMethod, FileType
 from graphon.runtime import VariablePool
 from graphon.variables import ArrayStringSegment
-from models.account import Account, TenantAccountRole
+from machinery.context import RequestContext
 from services.human_input_v2.contact_contracts import Contact, ContactType
 from services.human_input_v2.node_data_migration import (
     HumanInputNodeDataMigrationService,
@@ -47,6 +45,9 @@ from services.human_input_v2.node_data_migration import (
     NodeDataMigrationSuccess,
 )
 
+_CONTEXT = RequestContext(
+    request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="workspace-1"
+)
 _CONTROLLER_MODULE = import_module("controllers.console.human_input_v2.contact")
 
 
@@ -121,7 +122,7 @@ def test_controller_returns_typed_ordered_success_data(app: Flask, monkeypatch: 
             ]
         },
     ):
-        response = handler(NodeDataMigrationAPI(), "workspace-1")
+        response = handler(NodeDataMigrationAPI(), _CONTEXT)
 
     assert response == {
         "data": [
@@ -199,7 +200,7 @@ def test_migrated_current_v1_inputs_preserve_authoring_configuration_and_rendere
             ]
         },
     ):
-        response = handler(NodeDataMigrationAPI(), "workspace-1")
+        response = handler(NodeDataMigrationAPI(), _CONTEXT)
 
     assert [node["node_id"] for node in response["data"]] == ["all-inputs", "text-only"]
     assert response["data"][1]["node_data"]["user_actions"][0]["title"] == "B" * 21
@@ -277,7 +278,7 @@ def test_controller_maps_invalid_delivery_method_ids_to_typed_failure_without_pa
             ]
         },
     ):
-        response = handler(NodeDataMigrationAPI(), "workspace-1")
+        response = handler(NodeDataMigrationAPI(), _CONTEXT)
 
     assert isinstance(response, tuple)
     body, status = response
@@ -315,7 +316,7 @@ def test_controller_preserves_historically_accepted_action_id_with_trailing_line
             ]
         },
     ):
-        response = handler(NodeDataMigrationAPI(), "workspace-1")
+        response = handler(NodeDataMigrationAPI(), _CONTEXT)
 
     assert response["data"][0]["node_data"]["user_actions"] == [
         {"id": historical_action_id, "title": "Approve", "button_style": "default"}
@@ -351,7 +352,7 @@ def test_controller_normalizes_compatibility_member_id_before_service(
             ]
         },
     ):
-        response = handler(NodeDataMigrationAPI(), "workspace-1")
+        response = handler(NodeDataMigrationAPI(), _CONTEXT)
 
     assert response["data"][0]["node_data"]["recipients_spec"] == [
         {"type": "contact", "contact_id": "contact-member-1"}
@@ -393,7 +394,7 @@ def test_controller_maps_unsupported_methods_to_ordered_blockers_regardless_of_e
             ]
         },
     ):
-        response = handler(NodeDataMigrationAPI(), "workspace-1")
+        response = handler(NodeDataMigrationAPI(), _CONTEXT)
 
     assert isinstance(response, tuple)
     body, status = response
@@ -436,7 +437,7 @@ def test_controller_rejects_disabled_unknown_method_with_empty_config_without_pa
             ]
         },
     ):
-        response = handler(NodeDataMigrationAPI(), "workspace-1")
+        response = handler(NodeDataMigrationAPI(), _CONTEXT)
 
     assert isinstance(response, tuple)
     body, status = response
@@ -486,7 +487,7 @@ def test_controller_maps_invalid_default_value_to_typed_all_or_error_response(
             ]
         },
     ):
-        body, status = handler(NodeDataMigrationAPI(), "workspace-1")
+        body, status = handler(NodeDataMigrationAPI(), _CONTEXT)
 
     assert status == HTTPStatus.BAD_REQUEST
     assert "data" not in body
@@ -516,7 +517,7 @@ def test_controller_maps_blocked_batch_without_partial_data(app: Flask, monkeypa
         method="POST",
         json={"nodes": [{"node_id": "node-1", "node_data": {"title": "Approval", "delivery_methods": []}}]},
     ):
-        body, status = handler(NodeDataMigrationAPI(), "workspace-1")
+        body, status = handler(NodeDataMigrationAPI(), _CONTEXT)
 
     assert status == HTTPStatus.BAD_REQUEST
     assert body == {
@@ -545,7 +546,7 @@ def test_controller_validates_request_before_accessing_service(app: Flask, monke
     handler = unwrap(NodeDataMigrationAPI.post)
 
     with app.test_request_context(method="POST", json={"nodes": []}), pytest.raises(ValidationError):
-        handler(NodeDataMigrationAPI(), "workspace-1")
+        handler(NodeDataMigrationAPI(), _CONTEXT)
 
 
 def test_controller_does_not_disguise_unexpected_service_errors(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -564,34 +565,7 @@ def test_controller_does_not_disguise_unexpected_service_errors(app: Flask, monk
         ),
         pytest.raises(RuntimeError, match="unexpected"),
     ):
-        handler(NodeDataMigrationAPI(), "workspace-1")
-
-
-def test_endpoint_rejects_viewer_before_service(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        _CONTROLLER_MODULE,
-        "application_services",
-        lambda: (_ for _ in ()).throw(AssertionError("service must not be accessed")),
-    )
-    account = Account(name="Viewer", email="viewer@example.com")
-    account.role = TenantAccountRole.NORMAL
-    login_module = import_module("libs.login")
-    wraps_module = import_module("controllers.console.wraps")
-    monkeypatch.setattr(
-        login_module,
-        "current_user",
-        LocalProxy(lambda: account),
-    )
-    monkeypatch.setattr(wraps_module.dify_config, "RBAC_ENABLED", False)
-
-    edit_wrapped_handler = NodeDataMigrationAPI.post
-    for _ in range(3):
-        edit_wrapped_handler = vars(edit_wrapped_handler)["__wrapped__"]
-    with app.test_request_context(method="POST"), pytest.raises(Forbidden):
-        edit_wrapped_handler(NodeDataMigrationAPI())
+        handler(NodeDataMigrationAPI(), _CONTEXT)
 
 
 @pytest.mark.parametrize(
@@ -614,7 +588,7 @@ def test_http_migration_accepts_unserialized_v1_defaults(
         mode="json"
     )
     with app.test_request_context(method="POST", json={"nodes": [{"node_id": "defaults", "node_data": raw_v1}]}):
-        response = unwrap(NodeDataMigrationAPI.post)(NodeDataMigrationAPI(), "workspace-1")
+        response = unwrap(NodeDataMigrationAPI.post)(NodeDataMigrationAPI(), _CONTEXT)
     assert isinstance(response, dict)
     migrated = response["data"][0]["node_data"]
     assert migrated["inputs"] == v1.model_dump(mode="json")["inputs"]

@@ -60,15 +60,8 @@ from controllers.common.schema import (
     register_schema_models,
 )
 from controllers.console import console_ns
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.error import IMBindingReadOnlyError, WorkspaceIMOverrideNotAllowedError
-from controllers.console.wraps import (
-    account_initialization_required,
-    console_capability_required,
-    edit_permission_required,
-    setup_required,
-    with_current_tenant_id,
-    with_current_user_id,
-)
 from domain.human_input_v2.im_integration import SyncContactSnapshot, SyncResultFact
 from domain.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator
 from domain.human_input_v2.values import (
@@ -80,9 +73,10 @@ from domain.human_input_v2.values import (
     WorkspaceScope,
     directory_scope,
 )
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from libs.helper import build_avatar_url, dump_response
-from libs.login import login_required
+from machinery.context import RequestContext
 from services.feature_service import FeatureService
 from services.human_input_v2.contact_contracts import (
     CandidateId,
@@ -105,8 +99,6 @@ from services.human_input_v2.im_contact_sync.errors import (
 )
 from services.human_input_v2.node_data_migration import MigrationNode, NodeDataMigrationFailure
 from services.system_feature_service import SystemFeatureService
-
-from ._decorators import require_admin_or_owner, require_editor
 
 register_enum_models(
     console_ns,
@@ -167,6 +159,15 @@ _IM_BINDING_ERROR_STATUS = {
     IMBindingCommandErrorCode.BINDING_CONFLICT: HTTPStatus.CONFLICT,
     IMBindingCommandErrorCode.INVALID_SCOPE: HTTPStatus.UNPROCESSABLE_ENTITY,
 }
+
+
+_EDIT_ROLES = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
+
+
+def _require_organization_contacts() -> None:
+    """After administrator admission, hide unsupported organization contacts before parsing any payload."""
+    if not SystemFeatureService.supports_organization_contacts():
+        abort(HTTPStatus.NOT_FOUND)
 
 
 def _workspace_scope(tenant_id: str) -> WorkspaceScope:
@@ -357,16 +358,15 @@ def _raise_contact_error(error: ContactError) -> Never:
 class WorkspaceContactsApi(Resource):
     @console_ns.doc(params=query_params_from_model(ContactListQuery))
     @console_ns.response(200, "Success", console_ns.models[ListContactsResponse.__name__])
-    @require_admin_or_owner
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def get(self, context: RequestContext):
         query = ContactListQuery.model_validate(request.args.to_dict(flat=True))
         contact_query = ContactQuery(
             keyword=query.keyword or "",
             contact_type=query.group,
         )
         page = application_services().human_input_contacts.directory.list_contacts(
-            TenantId(tenant_id), page=query.page, limit=query.limit, query=contact_query
+            TenantId(context.active_workspace_id), page=query.page, limit=query.limit, query=contact_query
         )
         return dump_response(
             ListContactsResponse,
@@ -385,11 +385,10 @@ class WorkspaceContactApi(Resource):
 
     @console_ns.response(200, "Success", console_ns.models[GetContactResponse.__name__])
     @console_ns.response(404, "Contact not found or absent in the current workspace")
-    @require_admin_or_owner
-    @with_current_tenant_id
-    def get(self, tenant_id: str, contact_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def get(self, context: RequestContext, contact_id: str):
         details = application_services().human_input_contacts.directory.get_contact_details(
-            TenantId(tenant_id), ContactId(str(contact_id))
+            TenantId(context.active_workspace_id), ContactId(str(contact_id))
         )
         if details is None:
             abort(HTTPStatus.NOT_FOUND, "Contact not found")
@@ -423,12 +422,14 @@ class WorkspaceContactOptionsApi(Resource):
         ),
     )
     @console_ns.response(200, "Success", console_ns.models[ListContactOptionsResponse.__name__])
-    @require_editor
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_editing_role)
+    def get(self, context: RequestContext):
         query = ContactOptionsQuery.model_validate(request.args.to_dict(flat=True))
         page = application_services().human_input_contacts.directory.list_contacts(
-            TenantId(tenant_id), page=query.page, limit=query.limit, query=ContactQuery(keyword=query.keyword or "")
+            TenantId(context.active_workspace_id),
+            page=query.page,
+            limit=query.limit,
+            query=ContactQuery(keyword=query.keyword or ""),
         )
         return dump_response(
             ListContactOptionsResponse,
@@ -445,10 +446,9 @@ class WorkspaceContactOptionsApi(Resource):
 class WorkspaceOrganizationCandidatesApi(Resource):
     @console_ns.doc(params=query_params_from_model(OrganizationCandidatesQuery))
     @console_ns.response(200, "Success", console_ns.models[ListOrganizationCandidatesResponse.__name__])
-    @require_admin_or_owner
-    @console_capability_required(SystemFeatureService.supports_organization_contacts)
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def get(self, _context: RequestContext):
+        _require_organization_contacts()
         query = OrganizationCandidatesQuery.model_validate(request.args.to_dict(flat=True))
         candidates = application_services().human_input_contacts.directory.list_organization_candidates(
             page=query.page,
@@ -478,17 +478,15 @@ class WorkspaceOrganizationCandidatesApi(Resource):
 class WorkspacePlatformContactsApi(Resource):
     @console_ns.expect(console_ns.models[AddPlatformContactsRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[AddPlatformContactsResponse.__name__])
-    @require_admin_or_owner
-    @console_capability_required(SystemFeatureService.supports_organization_contacts)
-    @with_current_user_id
-    @with_current_tenant_id
-    def post(self, tenant_id: str, account_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def post(self, context: RequestContext):
+        _require_organization_contacts()
         request_body = AddPlatformContactsRequest.model_validate(console_ns.payload or {})
         try:
             contacts = application_services().human_input_contacts.directory.add_platform_contacts(
-                TenantId(tenant_id),
+                TenantId(context.active_workspace_id),
                 [CandidateId(candidate_id) for candidate_id in request_body.candidate_ids],
-                AccountId(account_id),
+                AccountId(context.account_id),
             )
         except ContactError as error:
             _raise_contact_error(error)
@@ -499,13 +497,12 @@ class WorkspacePlatformContactsApi(Resource):
 class WorkspaceExternalContactsApi(Resource):
     @console_ns.expect(console_ns.models[ExternalContactCreateRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[ExternalContactCreateResponse.__name__])
-    @require_admin_or_owner
-    @with_current_tenant_id
-    def post(self, tenant_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def post(self, context: RequestContext):
         request_body = ExternalContactCreateRequest.model_validate(console_ns.payload or {})
         try:
             contact = application_services().human_input_contacts.directory.create_external_contact(
-                TenantId(tenant_id),
+                TenantId(context.active_workspace_id),
                 name=request_body.name,
                 email=str(request_body.email),
                 avatar_file_id=request_body.avatar or None,
@@ -519,13 +516,12 @@ class WorkspaceExternalContactsApi(Resource):
 class WorkspaceExternalContactApi(Resource):
     @console_ns.expect(console_ns.models[ExternalContactUpdateRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[ExternalContactUpdateResponse.__name__])
-    @require_admin_or_owner
-    @with_current_tenant_id
-    def patch(self, tenant_id: str, contact_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def patch(self, context: RequestContext, contact_id: str):
         request_body = ExternalContactUpdateRequest.model_validate(console_ns.payload or {})
         try:
             contact = application_services().human_input_contacts.directory.update_external_contact(
-                TenantId(tenant_id),
+                TenantId(context.active_workspace_id),
                 ContactId(str(contact_id)),
                 ExternalContactPatch(
                     name=request_body.name,
@@ -543,14 +539,13 @@ class WorkspaceExternalContactApi(Resource):
 class WorkspaceContactsRemoveApi(Resource):
     @console_ns.expect(console_ns.models[RemoveContactsRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[RemoveContactsResponse.__name__])
-    @require_admin_or_owner
-    @with_current_tenant_id
-    def post(self, tenant_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def post(self, context: RequestContext):
         request_body = RemoveContactsRequest.model_validate(console_ns.payload or {})
         try:
             contact_ids = [ContactId(str(contact_id)) for contact_id in request_body.contact_ids]
             removed_ids = application_services().human_input_contacts.directory.remove_contacts(
-                TenantId(tenant_id), contact_ids
+                TenantId(context.active_workspace_id), contact_ids
             )
         except ContactError as error:
             _raise_contact_error(error)
@@ -569,15 +564,13 @@ class WorkspaceIMSyncRunsApi(Resource):
         "IM synchronization temporarily unavailable",
         console_ns.models[IMContactSyncErrorResponse.__name__],
     )
-    @require_admin_or_owner
-    @with_current_user_id
-    @with_current_tenant_id
-    def post(self, tenant_id: str, account_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def post(self, context: RequestContext):
         """Start or reuse a workspace run using the authenticated Account ID."""
         try:
             run = application_services().human_input_contacts.sync_service.create_or_get_active_run(
-                _workspace_scope(tenant_id),
-                AccountIMSyncInitiator(AccountId(account_id)),
+                _workspace_scope(context.active_workspace_id),
+                AccountIMSyncInitiator(AccountId(context.account_id)),
             )
         except (
             IMChannelNotConfiguredError,
@@ -599,11 +592,12 @@ class WorkspaceLatestIMSyncRunApi(Resource):
     )
     @console_ns.response(200, "Success", console_ns.models[GetLatestIMSyncRunResponse.__name__])
     @console_ns.response(404, "Latest IM sync run not found", console_ns.models[IMContactSyncErrorResponse.__name__])
-    @require_admin_or_owner
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def get(self, context: RequestContext):
         try:
-            run = application_services().human_input_contacts.sync_service.get_latest_run(_workspace_scope(tenant_id))
+            run = application_services().human_input_contacts.sync_service.get_latest_run(
+                _workspace_scope(context.active_workspace_id)
+            )
         except (IMChannelNotConfiguredError, IMSyncRunNotFoundError) as error:
             return _im_application_error_response(error)
         return dump_response(GetLatestIMSyncRunResponse, {"run": _sync_run_payload(run)})
@@ -620,13 +614,12 @@ class WorkspaceLatestIMSyncRunResultsApi(Resource):
     )
     @console_ns.response(200, "Success", console_ns.models[ListLatestIMSyncRunResultsResponse.__name__])
     @console_ns.response(404, "Latest IM sync run not found", console_ns.models[IMContactSyncErrorResponse.__name__])
-    @require_admin_or_owner
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def get(self, context: RequestContext):
         query = ListLatestIMSyncRunResultsQuery.model_validate(request.args.to_dict(flat=True))
         try:
             result_page = application_services().human_input_contacts.sync_service.list_latest_results(
-                _workspace_scope(tenant_id),
+                _workspace_scope(context.active_workspace_id),
                 query.result,
                 page=query.page,
                 limit=query.limit,
@@ -649,13 +642,14 @@ class WorkspaceIMIdentitiesApi(Resource):
     @console_ns.doc(params=query_params_from_model(ListIMIdentitiesQuery))
     @console_ns.response(200, "Success", console_ns.models[ListIMIdentitiesResponse.__name__])
     @console_ns.response(404, "IM Integration not configured", console_ns.models[IMContactSyncErrorResponse.__name__])
-    @require_admin_or_owner
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def get(self, context: RequestContext):
         query = ListIMIdentitiesQuery.model_validate(request.args.to_dict(flat=True))
         try:
             identity_page = application_services().human_input_contacts.sync_service.search_identities(
-                directory_scope(TenantId(tenant_id), centrally_managed=FeatureService.is_im_centrally_managed()),
+                directory_scope(
+                    TenantId(context.active_workspace_id), centrally_managed=FeatureService.is_im_centrally_managed()
+                ),
                 keyword=query.keyword,
                 page=query.page,
                 limit=query.limit,
@@ -692,21 +686,19 @@ class WorkspaceContactIMOverrideApi(Resource):
     @console_ns.response(409, "IM binding conflict", console_ns.models[IMContactSyncErrorResponse.__name__])
     @console_ns.response(422, "Invalid binding scope", console_ns.models[IMContactSyncErrorResponse.__name__])
     @console_ns.response(503, "IM write unavailable", console_ns.models[IMContactSyncErrorResponse.__name__])
-    @require_admin_or_owner
-    @with_current_user_id
-    @with_current_tenant_id
-    def put(self, tenant_id: str, account_id: str, contact_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def put(self, context: RequestContext, contact_id: str):
         if not FeatureService.is_im_centrally_managed():
             raise WorkspaceIMOverrideNotAllowedError()
         request_body = SetContactIMOverrideRequest.model_validate(console_ns.payload or {})
-        tenant_id = TenantId(tenant_id)
+        tenant_id = TenantId(context.active_workspace_id)
         try:
             contact = application_services().human_input_contacts.binding_service.set_workspace_override(
                 organization_scope=DeploymentScope(),
                 tenant_id=tenant_id,
                 contact_id=ContactId(str(contact_id)),
                 identity_id=IMIdentityId(request_body.identity_id),
-                bound_by_account_id=AccountId(account_id),
+                bound_by_account_id=AccountId(context.account_id),
             )
         except (IMBindingCommandError, IMWriteUnavailableError) as error:
             return _im_application_error_response(error)
@@ -723,12 +715,11 @@ class WorkspaceContactIMOverrideApi(Resource):
     @console_ns.response(404, "Contact not found", console_ns.models[IMContactSyncErrorResponse.__name__])
     @console_ns.response(422, "Invalid binding scope", console_ns.models[IMContactSyncErrorResponse.__name__])
     @console_ns.response(503, "IM write unavailable", console_ns.models[IMContactSyncErrorResponse.__name__])
-    @require_admin_or_owner
-    @with_current_tenant_id
-    def delete(self, tenant_id: str, contact_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def delete(self, context: RequestContext, contact_id: str):
         if not FeatureService.is_im_centrally_managed():
             raise WorkspaceIMOverrideNotAllowedError()
-        tenant_id = TenantId(tenant_id)
+        tenant_id = TenantId(context.active_workspace_id)
         try:
             contact = application_services().human_input_contacts.binding_service.reset_workspace_override(
                 organization_scope=DeploymentScope(),
@@ -761,21 +752,19 @@ class WorkspaceContactIMBindingsApi(Resource):
     )
     @console_ns.response(409, "IM binding conflict", console_ns.models[IMContactSyncErrorResponse.__name__])
     @console_ns.response(503, "IM write unavailable", console_ns.models[IMContactSyncErrorResponse.__name__])
-    @require_admin_or_owner
-    @with_current_user_id
-    @with_current_tenant_id
-    def put(self, tenant_id: str, account_id: str, contact_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def put(self, context: RequestContext, contact_id: str):
         if FeatureService.is_im_centrally_managed():
             raise IMBindingReadOnlyError()
         request_body = CreateIMBindingRequest.model_validate(console_ns.payload or {})
-        tenant_id = TenantId(tenant_id)
+        tenant_id = TenantId(context.active_workspace_id)
         try:
             contact = application_services().human_input_contacts.binding_service.set_organization_binding(
                 organization_scope=WorkspaceScope(id=tenant_id),
                 tenant_id=tenant_id,
                 contact_id=ContactId(str(contact_id)),
                 identity_id=IMIdentityId(request_body.identity_id),
-                bound_by_account_id=AccountId(account_id),
+                bound_by_account_id=AccountId(context.account_id),
             )
         except (IMBindingCommandError, IMWriteUnavailableError) as error:
             return _im_application_error_response(error)
@@ -793,14 +782,13 @@ class WorkspaceContactIMBindingsApi(Resource):
             "WorkspaceContactIMOverrideApi.delete instead."
         ),
     )
-    @require_admin_or_owner
-    @with_current_tenant_id
-    def delete(self, tenant_id: str, contact_id: UUID):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def delete(self, context: RequestContext, contact_id: UUID):
         if FeatureService.is_im_centrally_managed():
             raise IMBindingReadOnlyError()
         try:
             application_services().human_input_contacts.binding_service.delete_organization_binding(
-                organization_scope=_workspace_scope(tenant_id),
+                organization_scope=_workspace_scope(context.active_workspace_id),
                 contact_id=ContactId(str(contact_id)),
             )
         except (IMBindingCommandError, IMWriteUnavailableError) as error:
@@ -818,12 +806,11 @@ class BatchGetContactsAPI(Resource):
         ),
     )
     @console_ns.response(200, "Success", console_ns.models[BatchGetContactsResponse.__name__])
-    @require_admin_or_owner
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_privileged_role)
+    def get(self, context: RequestContext):
         query = query_params_from_request(BatchGetContactsQuery, list_fields=("contact_ids",))
         contacts = application_services().human_input_contacts.directory.get_contacts(
-            TenantId(tenant_id),
+            TenantId(context.active_workspace_id),
             [ContactId(str(contact_id)) for contact_id in query.contact_ids],
         )
         return dump_response(
@@ -845,12 +832,11 @@ class BatchGetContactOptionsAPI(Resource):
         ),
     )
     @console_ns.response(200, "Success", console_ns.models[BatchGetContactOptionsResponse.__name__])
-    @require_editor
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
+    @console_account_admission(required_workspace_role=TenantAccountRole.is_editing_role)
+    def get(self, context: RequestContext):
         query = query_params_from_request(BatchGetContactOptionsQuery, list_fields=("contact_ids",))
         contacts = application_services().human_input_contacts.directory.get_contacts(
-            TenantId(tenant_id),
+            TenantId(context.active_workspace_id),
             [ContactId(str(contact_id)) for contact_id in query.contact_ids],
         )
         return dump_response(
@@ -874,15 +860,11 @@ class NodeDataMigrationAPI(Resource):
     @console_ns.expect(console_ns.models[NodeDataMigrationPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[NodeDataMigrationResponse.__name__])
     @console_ns.response(400, "Migration failed", console_ns.models[NodeDataMigrationFailureResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_tenant_id
-    def post(self, tenant_id: str):
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
+    def post(self, context: RequestContext):
         request_body = NodeDataMigrationPayload.model_validate(console_ns.payload or {})
         outcome = application_services().human_input_contacts.migration.migrate(
-            tenant_id=TenantId(tenant_id),
+            tenant_id=TenantId(context.active_workspace_id),
             nodes=tuple(MigrationNode.from_preflight(node.node_id, node.node_data.root) for node in request_body.nodes),
         )
         if isinstance(outcome, NodeDataMigrationFailure):

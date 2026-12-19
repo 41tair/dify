@@ -222,3 +222,36 @@ def test_contact_changes_are_isolated_to_the_admitted_workspace(
     retry = client.post(f"{_BASE_URL}/contacts/remove", json={"contact_ids": [local_id, local_id]})
     assert retry.status_code == 200
     assert retry.get_json()["removed_contact_ids"] == [local_id]
+
+
+@pytest.mark.parametrize(("method", "path"), [("GET", "/organization-candidates"), ("POST", "/contacts/platform")])
+def test_admin_sees_unavailable_organization_contacts_before_input_validation(
+    client: FlaskClient, method: str, path: str
+) -> None:
+    """Unsupported Cloud operations return 404 after administrator admission, even with invalid inputs."""
+    response = client.open(f"{_BASE_URL}{path}?page=invalid", method=method, json={})
+    assert response.status_code == 404
+
+
+def test_migration_preserves_rbac_handling_for_non_editors(client: FlaskClient, current_account: Account) -> None:
+    """Only the legacy role policy requires editor status for node migration."""
+    current_account.role = TenantAccountRole.NORMAL
+    response = client.post(
+        f"{_BASE_URL}/node-data-migration",
+        json={"nodes": [{"node_id": "review", "node_data": {"delivery_methods": [{"type": "webapp"}]}}]},
+    )
+    if dify_config.RBAC_ENABLED:
+        assert response.status_code == 200, response.get_json()
+        assert response.get_json()["data"][0]["node_id"] == "review"
+    else:
+        assert response.status_code == 403, response.get_json()
+
+
+def test_initialization_precedes_contact_role_and_capability_checks(
+    client: FlaskClient, current_account: Account
+) -> None:
+    current_account.status = AccountStatus.UNINITIALIZED
+    current_account.role = TenantAccountRole.NORMAL
+    response = client.post(f"{_BASE_URL}/contacts/platform", json={})
+    assert response.status_code == 400
+    assert response.get_json()["code"] == "account_not_initialized"

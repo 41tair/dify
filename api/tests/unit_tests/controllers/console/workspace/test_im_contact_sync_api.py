@@ -68,6 +68,7 @@ from extensions.application_services.human_input_contacts import (
     build_human_input_contacts,
 )
 from libs.external_api import ExternalApi
+from machinery.context import RequestContext
 from services.human_input_v2.contact_contracts import (
     Contact,
     ContactDetails,
@@ -101,6 +102,9 @@ class _DirectoryServices:
     directory: object
 
 
+_CONTEXT = RequestContext(
+    request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="workspace-1"
+)
 _CONTROLLER_MODULE = import_module("controllers.console.human_input_v2.contact")
 _NOW = datetime(2026, 8, 11, 8)
 _CONTACT_CREATED_AT = datetime(2025, 7, 10, 6)
@@ -272,23 +276,20 @@ def test_sync_command_and_queries_map_transport_neutral_results(
     application: HumanInputContacts,
 ) -> None:
     assert application.sync_service is not None
-    account = "account-1"
     with app.test_request_context(method="POST"):
-        created = unwrap(WorkspaceIMSyncRunsApi.post)(WorkspaceIMSyncRunsApi(), "workspace-1", account)
+        created = unwrap(WorkspaceIMSyncRunsApi.post)(WorkspaceIMSyncRunsApi(), _CONTEXT)
     with app.test_request_context(method="GET"):
-        latest = unwrap(WorkspaceLatestIMSyncRunApi.get)(WorkspaceLatestIMSyncRunApi(), "workspace-1")
+        latest = unwrap(WorkspaceLatestIMSyncRunApi.get)(WorkspaceLatestIMSyncRunApi(), _CONTEXT)
     with app.test_request_context(
         method="GET",
         query_string={"result": "not_matched", "page": "1", "limit": "20"},
     ):
-        result_page = unwrap(WorkspaceLatestIMSyncRunResultsApi.get)(
-            WorkspaceLatestIMSyncRunResultsApi(), "workspace-1"
-        )
+        result_page = unwrap(WorkspaceLatestIMSyncRunResultsApi.get)(WorkspaceLatestIMSyncRunResultsApi(), _CONTEXT)
     with app.test_request_context(
         method="GET",
         query_string={"keyword": "provider-user", "page": "1", "limit": "20"},
     ):
-        identity_page = unwrap(WorkspaceIMIdentitiesApi.get)(WorkspaceIMIdentitiesApi(), "workspace-1")
+        identity_page = unwrap(WorkspaceIMIdentitiesApi.get)(WorkspaceIMIdentitiesApi(), _CONTEXT)
 
     assert (
         created
@@ -359,8 +360,7 @@ def test_sync_dispatch_unavailable_has_stable_retryable_http_mapping(
     with app.test_request_context(method="POST"):
         response, status = unwrap(WorkspaceIMSyncRunsApi.post)(
             WorkspaceIMSyncRunsApi(),
-            "workspace-1",
-            "account-1",
+            _CONTEXT,
         )
 
     assert status == 503
@@ -401,20 +401,19 @@ def test_write_unavailable_has_stable_retryable_http_mapping(
         "set_workspace_override",
         create_autospec(application.binding_service.set_workspace_override, side_effect=error),
     )
-    account = "account-1"
     contact_id = "00000000-0000-0000-0000-000000000001"
     if command == "sync_create":
         handler = unwrap(WorkspaceIMSyncRunsApi.post)
         request_context = app.test_request_context(method="POST")
-        handler_args = (WorkspaceIMSyncRunsApi(), "workspace-1", account)
+        handler_args = (WorkspaceIMSyncRunsApi(), _CONTEXT)
     elif command == "organization_binding":
         handler = unwrap(WorkspaceContactIMBindingsApi.put)
         request_context = app.test_request_context(method="PUT", json={"identity_id": "identity-1"})
-        handler_args = (WorkspaceContactIMBindingsApi(), "workspace-1", account, contact_id)
+        handler_args = (WorkspaceContactIMBindingsApi(), _CONTEXT, contact_id)
     else:
         handler = unwrap(WorkspaceContactIMOverrideApi.put)
         request_context = app.test_request_context(method="PUT", json={"identity_id": "identity-1"})
-        handler_args = (WorkspaceContactIMOverrideApi(), "workspace-1", account, contact_id)
+        handler_args = (WorkspaceContactIMOverrideApi(), _CONTEXT, contact_id)
 
     with request_context:
         response, status = handler(*handler_args)
@@ -494,7 +493,7 @@ def test_latest_results_map_every_discriminated_bucket(
     ):
         response = unwrap(WorkspaceLatestIMSyncRunResultsApi.get)(
             WorkspaceLatestIMSyncRunResultsApi(),
-            "workspace-1",
+            _CONTEXT,
         )
 
     result_payload = response["data"][0]["result"]
@@ -518,24 +517,17 @@ def test_binding_and_override_handlers_return_current_contact_projection(
     config_overrides: Callable[..., None],
 ) -> None:
     assert application.binding_service is not None
-    account = "account-1"
     contact_id = "00000000-0000-0000-0000-000000000001"
     with app.test_request_context(method="PUT", json={"identity_id": "identity-1"}):
-        organization = unwrap(WorkspaceContactIMBindingsApi.put)(
-            WorkspaceContactIMBindingsApi(), "workspace-1", account, contact_id
-        )
+        organization = unwrap(WorkspaceContactIMBindingsApi.put)(WorkspaceContactIMBindingsApi(), _CONTEXT, contact_id)
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
     with app.test_request_context(method="PUT", json={"identity_id": "identity-1"}):
-        override = unwrap(WorkspaceContactIMOverrideApi.put)(
-            WorkspaceContactIMOverrideApi(), "workspace-1", account, contact_id
-        )
+        override = unwrap(WorkspaceContactIMOverrideApi.put)(WorkspaceContactIMOverrideApi(), _CONTEXT, contact_id)
     with app.test_request_context(method="DELETE"):
-        reset = unwrap(WorkspaceContactIMOverrideApi.delete)(WorkspaceContactIMOverrideApi(), "workspace-1", contact_id)
+        reset = unwrap(WorkspaceContactIMOverrideApi.delete)(WorkspaceContactIMOverrideApi(), _CONTEXT, contact_id)
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
     with app.test_request_context(method="DELETE"):
-        deleted = unwrap(WorkspaceContactIMBindingsApi.delete)(
-            WorkspaceContactIMBindingsApi(), "workspace-1", contact_id
-        )
+        deleted = unwrap(WorkspaceContactIMBindingsApi.delete)(WorkspaceContactIMBindingsApi(), _CONTEXT, contact_id)
 
     assert organization["contact"]["im_bindings"] == [
         {"id": "binding-organization", "provider": "feishu", "scope": "organization"}
@@ -575,13 +567,12 @@ def test_binding_writes_follow_the_deployment_management_mode(
         def put(self) -> dict[str, JsonValue]:
             return unwrap(resource.put)(
                 resource,
-                "workspace-1",
-                "account-1",
+                _CONTEXT,
                 contact_id,
             )
 
         def delete(self) -> dict[str, JsonValue]:
-            return unwrap(resource.delete)(resource, "workspace-1", contact_id)
+            return unwrap(resource.delete)(resource, _CONTEXT, contact_id)
 
     transport = Flask(__name__)
     api = ExternalApi(transport)
@@ -666,14 +657,13 @@ def test_enterprise_override_and_identity_search_use_the_deployment_directory(
     with app.test_request_context(method="PUT", json={"identity_id": "identity-1"}):
         unwrap(WorkspaceContactIMOverrideApi.put)(
             WorkspaceContactIMOverrideApi(),
-            "workspace-1",
-            "account-1",
+            _CONTEXT,
             contact_id,
         )
     with app.test_request_context(method="DELETE"):
-        unwrap(WorkspaceContactIMOverrideApi.delete)(WorkspaceContactIMOverrideApi(), "workspace-1", contact_id)
+        unwrap(WorkspaceContactIMOverrideApi.delete)(WorkspaceContactIMOverrideApi(), _CONTEXT, contact_id)
     with app.test_request_context(method="GET"):
-        unwrap(WorkspaceIMIdentitiesApi.get)(WorkspaceIMIdentitiesApi(), "workspace-1")
+        unwrap(WorkspaceIMIdentitiesApi.get)(WorkspaceIMIdentitiesApi(), _CONTEXT)
 
     assert scopes == [DeploymentScope(), DeploymentScope(), DeploymentScope()]
 
@@ -714,8 +704,7 @@ def test_expected_application_errors_have_stable_http_mapping(
         request_context = app.test_request_context(method="PUT", json={"identity_id": "identity-1"})
         handler_args = (
             WorkspaceContactIMBindingsApi(),
-            "workspace-1",
-            "account-1",
+            _CONTEXT,
             "00000000-0000-0000-0000-000000000001",
         )
     elif isinstance(error, IMSyncRevisionChangedError):
@@ -728,8 +717,7 @@ def test_expected_application_errors_have_stable_http_mapping(
         request_context = app.test_request_context(method="POST")
         handler_args = (
             WorkspaceIMSyncRunsApi(),
-            "workspace-1",
-            "account-1",
+            _CONTEXT,
         )
     else:
         monkeypatch.setattr(
@@ -739,7 +727,7 @@ def test_expected_application_errors_have_stable_http_mapping(
         )
         handler = unwrap(WorkspaceLatestIMSyncRunApi.get)
         request_context = app.test_request_context(method="GET")
-        handler_args = (WorkspaceLatestIMSyncRunApi(), "workspace-1")
+        handler_args = (WorkspaceLatestIMSyncRunApi(), _CONTEXT)
 
     monkeypatch.setattr(_CONTROLLER_MODULE, "application_services", lambda: _Services(application))
     with request_context:
@@ -760,12 +748,11 @@ def test_in_scope_handlers_validate_before_service_construction(
         raising=False,
     )
     with app.test_request_context(method="GET"), pytest.raises(ValidationError):
-        unwrap(WorkspaceLatestIMSyncRunResultsApi.get)(WorkspaceLatestIMSyncRunResultsApi(), "workspace-1")
+        unwrap(WorkspaceLatestIMSyncRunResultsApi.get)(WorkspaceLatestIMSyncRunResultsApi(), _CONTEXT)
     with app.test_request_context(method="PUT", json={}), pytest.raises(ValidationError):
         unwrap(WorkspaceContactIMBindingsApi.put)(
             WorkspaceContactIMBindingsApi(),
-            "workspace-1",
-            "account-1",
+            _CONTEXT,
             "00000000-0000-0000-0000-000000000001",
         )
 
@@ -829,12 +816,12 @@ def test_contact_read_handlers_preserve_current_and_editor_safe_projections(
     contact_id = str(service.view.contact.id)
 
     with app.test_request_context(method="GET", query_string={"page": "1", "limit": "20"}):
-        listed = unwrap(WorkspaceContactsApi.get)(WorkspaceContactsApi(), "workspace-1")
-        detail = unwrap(WorkspaceContactApi.get)(WorkspaceContactApi(), "workspace-1", contact_id)
-        options = unwrap(WorkspaceContactOptionsApi.get)(WorkspaceContactOptionsApi(), "workspace-1")
+        listed = unwrap(WorkspaceContactsApi.get)(WorkspaceContactsApi(), _CONTEXT)
+        detail = unwrap(WorkspaceContactApi.get)(WorkspaceContactApi(), _CONTEXT, contact_id)
+        options = unwrap(WorkspaceContactOptionsApi.get)(WorkspaceContactOptionsApi(), _CONTEXT)
     with app.test_request_context(method="GET", query_string=[("contact_ids", contact_id)]):
-        batch = unwrap(BatchGetContactsAPI.get)(BatchGetContactsAPI(), "workspace-1")
-        batch_options = unwrap(BatchGetContactOptionsAPI.get)(BatchGetContactOptionsAPI(), "workspace-1")
+        batch = unwrap(BatchGetContactsAPI.get)(BatchGetContactsAPI(), _CONTEXT)
+        batch_options = unwrap(BatchGetContactOptionsAPI.get)(BatchGetContactOptionsAPI(), _CONTEXT)
 
     assert listed["data"][0]["id"] == contact_id
     assert detail["contact"]["id"] == contact_id
@@ -872,9 +859,9 @@ def test_contact_options_return_distinct_effective_im_providers(
     monkeypatch.setattr(_CONTROLLER_MODULE, "application_services", lambda: _Services(_DirectoryServices(service)))
 
     with app.test_request_context(method="GET"):
-        options = unwrap(WorkspaceContactOptionsApi.get)(WorkspaceContactOptionsApi(), "workspace-1")
+        options = unwrap(WorkspaceContactOptionsApi.get)(WorkspaceContactOptionsApi(), _CONTEXT)
     with app.test_request_context(method="GET", query_string=[("contact_ids", str(service.view.contact.id))]):
-        batch = unwrap(BatchGetContactOptionsAPI.get)(BatchGetContactOptionsAPI(), "workspace-1")
+        batch = unwrap(BatchGetContactOptionsAPI.get)(BatchGetContactOptionsAPI(), _CONTEXT)
 
     assert options["data"] == batch["data"]
     assert options["data"][0] == {
@@ -896,7 +883,7 @@ def test_contact_detail_returns_workspace_binding_or_empty_details(
     service.view = ContactWithIMBindings(service.view.contact, bindings)
     monkeypatch.setattr(_CONTROLLER_MODULE, "application_services", lambda: _Services(_DirectoryServices(service)))
     with app.test_request_context(method="GET"):
-        response = unwrap(WorkspaceContactApi.get)(WorkspaceContactApi(), "workspace-1", str(service.view.contact.id))
+        response = unwrap(WorkspaceContactApi.get)(WorkspaceContactApi(), _CONTEXT, str(service.view.contact.id))
     if scope is None:
         assert response["im_binding_details"] == []
     else:
@@ -908,7 +895,7 @@ def test_contact_detail_preserves_not_found(app: Flask, monkeypatch: pytest.Monk
     service = _ContactService()
     monkeypatch.setattr(_CONTROLLER_MODULE, "application_services", lambda: _Services(_DirectoryServices(service)))
     with app.test_request_context(method="GET"), pytest.raises(NotFound):
-        unwrap(WorkspaceContactApi.get)(WorkspaceContactApi(), "workspace-1", "00000000-0000-0000-0000-000000000099")
+        unwrap(WorkspaceContactApi.get)(WorkspaceContactApi(), _CONTEXT, "00000000-0000-0000-0000-000000000099")
 
 
 @pytest.mark.parametrize(

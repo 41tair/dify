@@ -36,6 +36,7 @@ from domain.human_input_v2.values import (
     WorkspaceScope,
 )
 from extensions.application_services.human_input_contacts import build_human_input_contacts
+from machinery.context import RequestContext
 from models.account import Account, AccountStatus
 from models.human_input_v2 import (
     ContactSubjectType,
@@ -72,6 +73,7 @@ _OTHER_CHANNEL_ID = IMChannelId("00000000-0000-0000-0000-000000000302")
 _IDENTITY_ID = IMIdentityId("00000000-0000-0000-0000-000000000401")
 _OTHER_IDENTITY_ID = IMIdentityId("00000000-0000-0000-0000-000000000402")
 _ACCOUNT_ID = AccountId("00000000-0000-0000-0000-000000000501")
+_CONTEXT = RequestContext(request_id="request-1", trace_id=None, account_id=_ACCOUNT_ID, active_workspace_id=_TENANT_ID)
 _OTHER_ACCOUNT_ID = AccountId("00000000-0000-0000-0000-000000000502")
 _OWNER_SCOPE = WorkspaceScope(id=_TENANT_ID)
 
@@ -457,13 +459,11 @@ def test_put_replaces_default_binding_and_retries_are_idempotent(
             )
         ),
     )
-    with binding_context.sessions() as session:
-        account = session.get_one(Account, str(_ACCOUNT_ID))
 
     def put(identity_id: IMIdentityId) -> object:
         with app.test_request_context(method="PUT", json={"identity_id": str(identity_id)}):
             return unwrap(WorkspaceContactIMBindingsApi.put)(
-                WorkspaceContactIMBindingsApi(), str(_TENANT_ID), account.id, str(_CONTACT_ID)
+                WorkspaceContactIMBindingsApi(), _CONTEXT, str(_CONTACT_ID)
             )
 
     first = put(_IDENTITY_ID)
@@ -544,13 +544,11 @@ def test_put_transfers_identity_from_another_contact(
             )
         ),
     )
-    with binding_context.sessions() as session:
-        account = session.get_one(Account, str(_ACCOUNT_ID))
 
     def put() -> object:
         with app.test_request_context(method="PUT", json={"identity_id": str(_OTHER_IDENTITY_ID)}):
             return unwrap(WorkspaceContactIMBindingsApi.put)(
-                WorkspaceContactIMBindingsApi(), str(_TENANT_ID), account.id, str(_CONTACT_ID)
+                WorkspaceContactIMBindingsApi(), _CONTEXT, str(_CONTACT_ID)
             )
 
     response = put()
@@ -786,7 +784,7 @@ def test_delete_binding_through_uuid_route(
     def delete_binding(contact_id: UUID) -> ResponseReturnValue:
         # Isolate authentication while retaining Flask's path conversion and the real binding service.
         return unwrap(human_input.WorkspaceContactIMBindingsApi.delete)(
-            human_input.WorkspaceContactIMBindingsApi(), str(_TENANT_ID), contact_id
+            human_input.WorkspaceContactIMBindingsApi(), _CONTEXT, contact_id
         )
 
     response = app.test_client().delete(
