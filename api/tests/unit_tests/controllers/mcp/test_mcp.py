@@ -14,7 +14,6 @@ from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
 from controllers import mcp as mcp_controller
-from controllers.mcp.protocol import McpRequestError
 from enums import DeploymentEdition
 from enums.app import AppMode
 from extensions.ext_application_services import ApplicationServices
@@ -360,9 +359,13 @@ def test_unavailable_form_cannot_create_actor(client: FlaskClient, sqlite_sessio
     target.app_model_config_id = None
     target.mode = mode
     sqlite_session.commit()
-    with client.application.test_request_context(URL, json=_initialize_payload()):
-        with pytest.raises(McpRequestError, match="App is unavailable"):
-            mcp_controller.mcp.MCPAppApi().post("server-1")
+    response = client.post(URL, json=_initialize_payload())
+    assert response.status_code == 400
+    assert response.get_json() == {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "error": {"code": mcp_types.INVALID_REQUEST, "message": "App is unavailable"},
+    }
     assert sqlite_session.scalar(select(EndUser)) is None
 
 
@@ -393,9 +396,11 @@ def test_workflow_input_form_is_scoped_and_validated_before_initialization(
         assert schema["required"] == ["test_var"]
         assert schema["properties"] == {"test_var": {"type": "string", "description": ""}}
     else:
-        with app.test_request_context(URL, json=_initialize_payload()):
-            with pytest.raises(McpRequestError, match="Invalid user_input_form"):
-                mcp_controller.mcp.MCPAppApi().post("server-1")
+        response = app.test_client().post(URL, json=_initialize_payload())
+        assert response.status_code == 400
+        assert response.get_json()["id"] == 1
+        assert response.get_json()["error"]["code"] == mcp_types.INVALID_PARAMS
+        assert "Invalid user_input_form" in response.get_json()["error"]["message"]
     assert sqlite_session.scalar(select(EndUser)) is None
 
 

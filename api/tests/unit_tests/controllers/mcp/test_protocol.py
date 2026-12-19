@@ -3,7 +3,6 @@ import json
 import jsonschema
 import pytest
 
-from adapters.app_rate_limit import RateLimit
 from adapters.mcp_generation import extract_answer_from_response, extract_structured_output, process_mapping_response
 from controllers.mcp.app_protocol import build_parameter_schema, convert_input_form_to_parameters, handle_list_tools
 from controllers.mcp.protocol import handle_initialize, handle_ping, negotiate_protocol_version
@@ -12,6 +11,14 @@ from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from libs.generation_stream import RateLimitGenerator
 from runtime_contracts.mcp import types
 from services.app.mcp_runtime import prepare_tool_arguments
+
+
+class _Slots:
+    def __init__(self) -> None:
+        self.released: list[str] = []
+
+    def exit(self, request_id: str) -> None:
+        self.released.append(request_id)
 
 
 class TestIndividualHandlers:
@@ -199,7 +206,7 @@ class TestUtilityFunctions:
         expected = json.dumps({"result": "test result"}, ensure_ascii=False)
         assert result == expected
 
-    def test_extract_answer_from_streaming_response(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_extract_answer_from_streaming_response(self) -> None:
         """Test extracting answer from streaming response"""
         app_mode = AppMode.AGENT_CHAT
 
@@ -210,17 +217,19 @@ class TestUtilityFunctions:
             "not data format",
         ]
 
-        monkeypatch.setattr(RateLimit, "_instance_dict", {})
-        rate_limit = RateLimit(client_id="mcp-stream-fixture", max_active_requests=0)
-        response = RateLimitGenerator(
-            rate_limit=rate_limit, generator=(item for item in events), request_id=rate_limit.enter()
-        )
-        try:
-            result = extract_answer_from_response(app_mode, response)
-        finally:
-            response.close()
+        slots = _Slots()
+        response = RateLimitGenerator(slots, iter(events), "stream")
+        assert extract_answer_from_response(app_mode, response) == "thinking...more thinking"
+        assert slots.released == ["stream"]
 
-        assert result == "thinking...more thinking"
+    def test_stream_closes_on_consumer_failure(self) -> None:
+        """An invalid answer must not strand an agent slot while the source still has data."""
+        slots = _Slots()
+        events = ['data: {"event":"agent_message","answer":null}', "more"]
+        response = RateLimitGenerator(slots, iter(events), "stream")
+        with pytest.raises(TypeError):
+            extract_answer_from_response(AppMode.AGENT_CHAT, response)
+        assert slots.released == ["stream"]
 
     def test_extract_structured_output_workflow(self) -> None:
         """Workflow mode exposes the raw outputs mapping as structured content."""
