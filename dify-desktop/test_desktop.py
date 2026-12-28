@@ -12,7 +12,15 @@ from launcher import ALL, FOLDERS
 from main import Desktop, RunWindow, style
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QPushButton
+from PySide6.QtWidgets import (
+    QApplication,
+    QInputDialog,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QTextEdit,
+)
+from results import Results, history_entry, history_result
 from runtime import run_app
 from storage import UNSORTED, Library
 
@@ -52,12 +60,117 @@ class DesktopTest(unittest.TestCase):
             time.sleep(0.01)
         self.assertFalse(dialog.busy)
         self.assertEqual(
-            window.entries[0]["status"], "已完成", dialog.log.toPlainText()
+            window.entries[0]["status"], "已完成", dialog.results.body.toPlainText()
         )
-        self.assertIn("hello", dialog.log.toPlainText())
+        self.assertIn("hello", dialog.results.body.toPlainText())
+        self.assertNotIn('"file"', dialog.results.body.toPlainText())
+        self.assertNotIn("output.md", dialog.results.body.toPlainText())
+        self.assertEqual(dialog.results.filename, "output.md")
+        self.assertEqual(dialog.results.copy_text, "# 测试\n\nhello")
+        self.assertIn("读取原文", dialog.results.trace.toPlainText())
+        self.assertEqual(window.entries[0]["output"]["file"], "output.md")
         self.assertEqual((example / "output.md").read_text(), "# 测试\n\nhello")
         self.assertEqual(Library(self.root / "data").current()[1], window.entries)
         dialog.close()
+
+    def test_form_pages_preserve_input_and_focus_invalid_field(self):
+        record = self.window.records[0]
+        fields = record["app"]["graph"]["nodes"][0]["data"]["variables"]
+        fields[:] = [
+            {
+                "type": "text-input",
+                "variable": str(i),
+                "label": "参数" + str(i),
+                "required": True,
+            }
+            for i in range(10)
+        ]
+        dialog = RunWindow(self.window, "demo", record)
+        dialog.show()
+        self.qt.processEvents()
+        self.assertFalse(dialog.inputs.findChildren(QScrollArea))
+        self.assertGreater(dialog.inputs.pages.count(), 1)
+        for _, widget, _, page in dialog.inputs.fields:
+            if page == 0:
+                self.assertGreaterEqual(
+                    widget.height(), widget.minimumSizeHint().height()
+                )
+        dialog.inputs.forward.click()
+        dialog.submit.click()
+        self.assertEqual(dialog.inputs.pages.currentIndex(), 0)
+        self.assertTrue(dialog.error.isVisible())
+        self.assertFalse(dialog.busy)
+        for i, (_, widget, _, _) in enumerate(dialog.inputs.fields):
+            widget.setText(str(i))
+        self.assertEqual(dialog.inputs.values(), {str(i): str(i) for i in range(10)})
+        dialog.close()
+
+    def test_long_multiline_input_has_no_scrollbars(self):
+        dialog = RunWindow(self.window, "demo", self.window.records[1])
+        dialog.show()
+        text = "内容很长\n" * 150
+        editor = dialog.inputs.findChild(QTextEdit)
+        editor.setPlainText(text)
+        self.qt.processEvents()
+        self.assertFalse(editor.verticalScrollBar().isVisible())
+        self.assertFalse(editor.horizontalScrollBar().isVisible())
+        self.assertEqual(dialog.inputs.values()["text"], text)
+        dialog.close()
+
+    def test_output_format_and_rerun(self):
+        pane = Results()
+        self.addCleanup(pane.close)
+        pane.show()
+        pane.start()
+        pane.step("读取原文")
+        pane.finish(
+            True, {"content": "# 标题\n\n- **正文**", "file": "output.md"}, ["file"]
+        )
+        self.assertTrue(pane.attachment.isVisible())
+        self.assertIn("标题", pane.body.toPlainText())
+        self.assertNotIn("**", pane.body.toPlainText())
+        pane.trace_tab.click()
+        self.assertTrue(pane.trace.isVisible())
+        self.assertFalse(pane.attachment.isVisible())
+        pane.start()
+        self.assertFalse(pane.body.toPlainText())
+        pane.finish(False, "没有权限")
+        self.assertIn("没有权限", pane.body.toPlainText())
+        self.assertFalse(pane.attachment.isVisible())
+        self.assertFalse(pane.trace_tab.isEnabled())
+        pane.start()
+        pane.finish(
+            True,
+            {
+                "summary": "这是一段摘要",
+                "items": [{"name": "甲", "count": 0}],
+                "flag": False,
+                "notes": None,
+            },
+        )
+        text = pane.body.toPlainText()
+        for fragment in ("摘要", "甲", "0", "否", "（空）"):
+            self.assertIn(fragment, text)
+        self.assertNotIn("{", text)
+
+    def test_readable_history_including_legacy_logs(self):
+        pane = Results()
+        self.addCleanup(pane.close)
+        legacy = history_result(
+            {
+                "status": "已完成",
+                "log": '开始\n输出\n\n已完成\n{"content":"旧版文本","file":"a.md"}',
+            }
+        )
+        self.assertEqual(legacy["steps"], ["开始", "输出"])
+        pane.finish(True, legacy["output"])
+        self.assertIn("旧版文本", pane.body.toPlainText())
+        self.assertNotIn('"content"', pane.body.toPlainText())
+        pane.finish(True, {"result": '{"name":"小明","tags":["写作","办公"]}'})
+        self.assertIn("小明", pane.body.toPlainText())
+        self.assertNotIn("{", pane.body.toPlainText())
+        stored = history_entry(["开始"], {"result": "a" * 40000}, [], "1 秒")
+        self.assertLess(len(stored["output"]), 30000)
 
     def test_demo_workflows_are_runnable(self):
         for record in self.window.records:

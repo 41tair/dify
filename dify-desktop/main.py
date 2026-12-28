@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,16 +24,18 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
-    QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLineEdit,
     QListWidget,
     QMessageBox,
-    QPlainTextEdit,
-    QScrollArea,
+    QSizePolicy,
+    QStackedWidget,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
+from results import Results, file_keys, history_entry, history_result
 from runtime import REMOTE, run_app, start_node
 from storage import Library
 
@@ -124,8 +127,13 @@ def input_field(field):
         widget.setCurrentText(text)
         return widget, widget.currentText
     if kind in ("paragraph", "json_object"):
-        widget = QPlainTextEdit()
-        widget.setMaximumHeight(100)
+        widget = QTextEdit()
+        widget.setAcceptRichText(False)
+        widget.setTabChangesFocus(True)
+        widget.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        widget.setMinimumHeight(92)
+        widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         widget.setPlainText(
             json.dumps(default, ensure_ascii=False)
             if isinstance(default, dict)
@@ -140,9 +148,109 @@ def input_field(field):
     return widget, widget.text
 
 
+class InputPages(QWidget):
+    """Keep every field accessible without a scrolling form or nested scrollbars."""
+
+    def __init__(self, variables):
+        super().__init__()
+        self.fields = []
+        self.pages = QStackedWidget()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        row = QHBoxLayout()
+        row.addWidget(label("运行参数", "section"))
+        row.addStretch()
+        self.back = button("", lambda: self.go(-1), "pageArrow", "back")
+        self.forward = button("", lambda: self.go(1), "pageArrow", "next")
+        self.page_label = label("", "muted")
+        for control in (self.back, self.page_label, self.forward):
+            row.addWidget(control)
+        self.back.setAccessibleName("上一页参数")
+        self.forward.setAccessibleName("下一页参数")
+        layout.addLayout(row)
+        layout.addWidget(self.pages, 1)
+        # A paragraph needs the space of two single-line fields.
+        remaining = 0
+        for field in variables:
+            widget, read = input_field(field)
+            if field.get("hide"):
+                self.fields.append((field, widget, read, None))
+                continue
+            multiline = isinstance(widget, QTextEdit)
+            cost = 2 if multiline else 1
+            if remaining < cost:
+                page = QWidget()
+                form = QVBoxLayout(page)
+                form.setSpacing(0)
+                form.setContentsMargins(0, 0, 0, 0)
+                form.setAlignment(Qt.AlignmentFlag.AlignTop)
+                self.pages.addWidget(page)
+                remaining = 3
+            if remaining != 3:
+                form.addSpacing(14)
+            remaining -= cost
+            self.fields.append((field, widget, read, self.pages.count() - 1))
+            title = field["label"] + (" *" if field.get("required") else "")
+            widget.setAccessibleName(title)
+            if isinstance(widget, QCheckBox):
+                widget.setText(title.replace("&", "&&"))
+            else:
+                caption = label(title, "fieldTitle")
+                caption.setBuddy(widget)
+                caption.setToolTip(title)
+                form.addWidget(caption)
+                form.addSpacing(6)
+                if isinstance(widget, QLineEdit):
+                    widget.setPlaceholderText("请输入" + field["label"])
+            form.addWidget(widget, 1 if multiline else 0)
+            if multiline:
+                form.setAlignment(Qt.AlignmentFlag(0))
+        if not self.pages.count():
+            self.hide()
+        for control in (self.back, self.page_label, self.forward):
+            control.setVisible(self.pages.count() > 1)
+        self.pages.currentChanged.connect(self.show_index)
+        self.show_index(self.pages.currentIndex())
+
+    def show_index(self, index):
+        self.page_label.setText(f"{index + 1} / {self.pages.count()}")
+        self.forward.setEnabled(index + 1 < self.pages.count())
+        self.back.setEnabled(index > 0)
+
+    def go(self, delta):
+        self.pages.setCurrentIndex(self.pages.currentIndex() + delta)
+
+    def values(self):
+        values = {}
+        for field, widget, read, page in self.fields:
+            value = read()
+            try:
+                if value == "" and field.get("required"):
+                    raise ValueError(f"请填写{field['label']}")
+                if field["type"] == "number" and value:
+                    value = float(value)
+                if field["type"] == "json_object" and value:
+                    value = json.loads(value)
+                if field["type"] in ("number", "json_object") and value == "":
+                    value = None
+            except ValueError as exc:
+                if page is not None:
+                    self.pages.setCurrentIndex(page)
+                    widget.setFocus()
+                if value == "":
+                    raise
+                expected = "数字" if field["type"] == "number" else "JSON"
+                raise ValueError(
+                    f"请为「{field['label']}」填写有效的{expected}"
+                ) from exc
+            values[field["variable"]] = value
+        return values
+
+
 class RunWindow(QDialog):
     step = Signal(str)
-    finished_run = Signal(bool, str)
+    finished_run = Signal(bool, object)
 
     def __init__(self, parent, server, record):
         super().__init__(parent)
@@ -150,17 +258,21 @@ class RunWindow(QDialog):
         self.record = record
         self.app = record["app"]
         self.grant = FileGrant(**record["grant"])
+        self.busy = False
+        self.setObjectName("runWindow")
         self.setWindowTitle(self.app["name"])
-        self.resize(550, 480)
+        self.resize(930, 590)
+        self.setMinimumWidth(740)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(26, 24, 26, 24)
-        layout.setSpacing(16)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         header = QHBoxLayout()
+        header.setContentsMargins(26, 21, 26, 21)
         header.setSpacing(14)
         image = label("")
         image.setPixmap(
             artwork(motif(record)).scaledToWidth(
-                120, Qt.TransformationMode.SmoothTransformation
+                104, Qt.TransformationMode.SmoothTransformation
             )
         )
         header.addWidget(image)
@@ -168,39 +280,45 @@ class RunWindow(QDialog):
         titles.setSpacing(2)
         titles.addWidget(label(self.app["name"], "heading"))
         nodes = [node["data"] for node in self.app["graph"]["nodes"]]
-        details = record.get("group", "未分类") + f"   /   {len(nodes)} 个节点"
-        titles.addWidget(label(details, "muted"))
+        titles.addWidget(
+            label(
+                record.get("group", "未分类") + f"   /   {len(nodes)} 个节点", "muted"
+            )
+        )
         header.addLayout(titles, 1)
+        self.elapsed = label("", "muted")
+        self.state = label("准备就绪", "runState")
+        self.state.setWordWrap(False)
+        self.state.setAlignment(CENTER)
+        header.addWidget(self.elapsed)
+        header.addWidget(self.state, 0, CENTER)
         layout.addLayout(header)
-        self.fields = []
-        form = QFormLayout()
-        form.setContentsMargins(0, 2, 6, 2)
-        form.setVerticalSpacing(10)
-        form.setHorizontalSpacing(18)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignVCenter)
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        inputs = QWidget()
-        inputs.setLayout(form)
-        for field in start_node(self.app["graph"])["data"].get("variables", []):
-            widget, read = input_field(field)
-            self.fields.append((field, read))
-            if not field.get("hide"):
-                form.addRow(
-                    label(field["label"] + (" *" if field.get("required") else "")),
-                    widget,
-                )
-        if form.rowCount():
-            area = QScrollArea()
-            area.setWidgetResizable(True)
-            area.setWidget(inputs)
-            inputs.ensurePolished()
-            height = min(210, max(54, inputs.sizeHint().height() + 10))
-            area.setFixedHeight(height)
-            layout.addWidget(area)
-            self.resize(550, 435 + height)
+        divider = QFrame()
+        divider.setObjectName("rule")
+        divider.setFixedHeight(1)
+        layout.addWidget(divider)
+        body = QHBoxLayout()
+        body.setSpacing(0)
+        layout.addLayout(body, 1)
+        left = QWidget()
+        left.setMinimumWidth(286)
+        left.setMaximumWidth(460)
+        controls = QVBoxLayout(left)
+        controls.setContentsMargins(25, 22, 25, 24)
+        controls.setSpacing(16)
+        self.inputs = InputPages(
+            start_node(self.app["graph"])["data"].get("variables", [])
+        )
+        controls.addWidget(self.inputs, 1)
+        if self.inputs.isHidden():
+            controls.addWidget(label("此工作流无需填写参数。", "muted"))
+            controls.addStretch()
+        self.error = label("", "inputError")
+        self.error.hide()
+        controls.addWidget(self.error)
         self.permit = button("", self.permissions, "permission", "folder")
         self.permit.setVisible(any(n["type"] == "local-file" for n in nodes))
-        layout.addWidget(self.permit)
+        controls.addWidget(self.permit)
         self.show_grant()
         notes = []
         if any(n["type"] in REMOTE for n in nodes):
@@ -208,37 +326,31 @@ class RunWindow(QDialog):
         if any(n.get("operation") == "write" for n in nodes):
             notes.append("写文件会覆盖同名文件。")
         if notes:
-            layout.addWidget(label("".join(notes), "muted"))
-        result = QHBoxLayout()
-        self.state = label("运行结果", "section")
-        result.addWidget(self.state)
-        result.addStretch()
-        self.copy = tool(
-            "copy",
-            "复制结果",
-            lambda: QApplication.clipboard().setText(self.log.toPlainText()),
-        )
-        self.copy.setEnabled(False)
-        result.addWidget(self.copy)
-        layout.addLayout(result)
-        self.log = QPlainTextEdit()
-        self.log.setReadOnly(True)
-        self.log.setPlaceholderText("运行后在这里查看进度和输出")
-        self.log.setMinimumHeight(92)
-        layout.addWidget(self.log, 1)
+            controls.addWidget(label("".join(notes), "muted"))
         self.submit = button("运行工作流", self.execute, "primary", "play")
         self.submit.setDefault(True)
-        layout.addWidget(self.submit)
-        self.step.connect(self.log.appendPlainText)
+        controls.addWidget(self.submit)
+        body.addWidget(left, 37)
+        self.results = Results()
+        self.results.setMinimumHeight(365)
+        body.addWidget(self.results, 63)
+        self.step.connect(self.results.step)
         self.finished_run.connect(self.complete)
-        self.busy = False
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.show_grant()
 
     def show_grant(self):
         description = grant_text(self.grant)
         self.permit.setText(
-            self.permit.fontMetrics().elidedText(
-                description, Qt.TextElideMode.ElideMiddle, 390
+            self.permit.fontMetrics()
+            .elidedText(
+                description,
+                Qt.TextElideMode.ElideMiddle,
+                max(176, self.permit.width() - 64),
             )
+            .replace("&", "&&")
         )
         self.permit.setToolTip(description + " · 点击修改")
 
@@ -251,61 +363,59 @@ class RunWindow(QDialog):
         if not self.busy:
             super().reject()
 
+    def set_state(self, text, tone):
+        self.state.setText(text)
+        self.state.setProperty("tone", tone)
+        self.state.style().unpolish(self.state)
+        self.state.style().polish(self.state)
+
     def execute(self):
-        inputs = {}
-        try:
-            for field, read in self.fields:
-                value = read()
-                if value == "" and field.get("required"):
-                    raise ValueError(f"请填写 {field['label']}")
-                if field["type"] == "number":
-                    value = float(value) if value else None
-                if field["type"] == "json_object":
-                    value = json.loads(value) if value else None
-                inputs[field["variable"]] = value
-        except ValueError as exc:
-            self.log.setPlainText(str(exc))
+        if self.busy:
             return
-        self.log.clear()
+        try:
+            inputs = self.inputs.values()
+        except ValueError as exc:
+            self.error.setText(str(exc))
+            self.error.show()
+            return
+        self.error.hide()
         self.busy = True
-        self.state.setText("运行中…")
+        self.started_at = time.monotonic()
+        self.elapsed.clear()
+        self.set_state("运行中", "busy")
         self.submit.setText("运行中…")
+        self.inputs.setEnabled(False)
         self.permit.setEnabled(False)
-        self.copy.setEnabled(False)
         self.submit.setDisabled(True)
+        self.results.start()
         Thread(target=self.work, args=(inputs,), daemon=True).start()
 
     def work(self, inputs):
         try:
             result = run_app(self.server, self.app, inputs, self.grant, self.step.emit)
-            if isinstance(result, dict) and len(result) == 1:
-                result = next(iter(result.values()))
-            self.finished_run.emit(
-                True,
-                result
-                if isinstance(result, str)
-                else json.dumps(result, ensure_ascii=False, indent=2, default=str),
-            )
+            self.finished_run.emit(True, result)
         except Exception as exc:  # noqa: BLE001 - surface workflow failures in the UI thread
             self.finished_run.emit(False, str(exc))
 
-    def complete(self, success, message):
+    def complete(self, success, result):
         state = "已完成" if success else "失败"
-        log = self.log.toPlainText() + "\n\n" + state + "\n" + message
-        self.log.setPlainText(message)
-        self.state.setText(state)
+        duration = f"{time.monotonic() - self.started_at:.2f} 秒"
+        self.elapsed.setText(duration)
+        files = file_keys(self.app)
+        self.results.finish(success, result, files)
+        self.set_state(state, "success" if success else "error")
         self.busy = False
+        self.inputs.setEnabled(True)
         self.submit.setEnabled(True)
-        self.submit.setText("再次运行")
+        self.submit.setText("再次运行" if success else "重试")
         self.permit.setEnabled(True)
-        self.copy.setEnabled(True)
         self.parent().library.record(
             self.server,
             {
                 "name": self.app["name"],
                 "time": datetime.now().strftime("%m-%d %H:%M:%S"),
                 "status": state,
-                "log": log[:30000],
+                **history_entry(self.results.steps, result, files, duration),
             },
         )
         self.parent().refresh()
@@ -358,7 +468,7 @@ class Desktop(Wallpaper):
 
     def history(self):
         dialog, layout = panel(self, "运行记录", 720)
-        dialog.resize(780, 490)
+        dialog.resize(890, 540)
         if not self.entries:
             notice = label("还没有运行记录", "muted")
             notice.setAlignment(CENTER)
@@ -367,15 +477,26 @@ class Desktop(Wallpaper):
             row = QHBoxLayout()
             history = QListWidget()
             history.setFixedWidth(255)
-            logs = QPlainTextEdit()
-            logs.setReadOnly(True)
+            logs = Results()
             entries = self.entries
             history.addItems(
-                [f"{e['name']}\n{e['time']}   ·   {e['status']}" for e in entries]
+                [
+                    f"{e['name']}\n{e['time']}   ·   {e['status']}  {e.get('elapsed', '')}"
+                    for e in entries
+                ]
             )
-            history.currentRowChanged.connect(
-                lambda index: logs.setPlainText(entries[index]["log"])
-            )
+
+            def show_record(index):
+                entry = entries[index]
+                data = history_result(entry)
+                logs.start()
+                for title in data.get("steps", []):
+                    logs.step(title)
+                logs.finish(
+                    entry["status"] == "已完成", data["output"], data.get("files", [])
+                )
+
+            history.currentRowChanged.connect(show_record)
             history.setCurrentRow(0)
             row.addWidget(history)
             row.addWidget(logs, 1)
