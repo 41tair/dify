@@ -214,6 +214,8 @@ import {
   zGetAppsByAppIdConversationVariablesPath,
   zGetAppsByAppIdConversationVariablesQuery,
   zGetAppsByAppIdConversationVariablesResponse,
+  zGetAppsByAppIdDesktopPath,
+  zGetAppsByAppIdDesktopResponse,
   zGetAppsByAppIdDifyBuilderAvailabilityPath,
   zGetAppsByAppIdDifyBuilderAvailabilityResponse,
   zGetAppsByAppIdExportPath,
@@ -467,6 +469,9 @@ import {
   zPostAppsByAppIdCopyBody,
   zPostAppsByAppIdCopyPath,
   zPostAppsByAppIdCopyResponse,
+  zPostAppsByAppIdDesktopBody,
+  zPostAppsByAppIdDesktopPath,
+  zPostAppsByAppIdDesktopResponse,
   zPostAppsByAppIdFeedbacksBody,
   zPostAppsByAppIdFeedbacksPath,
   zPostAppsByAppIdFeedbacksResponse,
@@ -2601,9 +2606,44 @@ export const copy = {
 }
 
 /**
- * Inspect model readiness for an admitted app editor when Builder is enabled
+ * Given Studio publish access, return online device labels and socket IDs
  */
 export const get36 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAppsByAppIdDesktop',
+    path: '/apps/{app_id}/desktop',
+    summary: 'Given Studio publish access, return online device labels and socket IDs',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetAppsByAppIdDesktopPath }))
+  .output(zGetAppsByAppIdDesktopResponse)
+
+/**
+ * Given Studio publish access and an online device, await a save acknowledgement
+ */
+export const post28 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAppsByAppIdDesktop',
+    path: '/apps/{app_id}/desktop',
+    summary: 'Given Studio publish access and an online device, await a save acknowledgement',
+    tags: ['console'],
+  })
+  .input(z.object({ body: zPostAppsByAppIdDesktopBody, params: zPostAppsByAppIdDesktopPath }))
+  .output(zPostAppsByAppIdDesktopResponse)
+
+export const desktop = {
+  get: get36,
+  post: post28,
+}
+
+/**
+ * Inspect model readiness for an admitted app editor when Builder is enabled
+ */
+export const get37 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2616,7 +2656,7 @@ export const get36 = oc
   .output(zGetAppsByAppIdDifyBuilderAvailabilityResponse)
 
 export const availability = {
-  get: get36,
+  get: get37,
 }
 
 export const difyBuilder = {
@@ -2626,7 +2666,7 @@ export const difyBuilder = {
 /**
  * Export application configuration as DSL
  */
-export const get37 = oc
+export const get38 = oc
   .route({
     description: 'Export application configuration as DSL',
     inputStructure: 'detailed',
@@ -2644,7 +2684,7 @@ export const get37 = oc
   })
 
 export const export2 = {
-  get: get37,
+  get: get38,
 }
 
 /**
@@ -2654,7 +2694,7 @@ export const export2 = {
  * Postconditions: the response validates the public capture DTO; application
  * denials retain the existing observation error translation.
  */
-export const get38 = oc
+export const get39 = oc
   .route({
     description:
       'Preconditions: Console admitted the account and parsed both path UUIDs.\nPostconditions: the response validates the public capture DTO; application\ndenials retain the existing observation error translation.',
@@ -2671,7 +2711,7 @@ export const get38 = oc
   .output(zGetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureResponse)
 
 export const traceCapture = {
-  get: get38,
+  get: get39,
 }
 
 export const byInvocationId = {
@@ -2685,7 +2725,7 @@ export const externalAgentInvocations = {
 /**
  * Create or update message feedback (like/dislike)
  */
-export const post28 = oc
+export const post29 = oc
   .route({
     description: 'Create or update message feedback (like/dislike)',
     inputStructure: 'detailed',
@@ -2703,13 +2743,13 @@ export const post28 = oc
   })
 
 export const feedbacks = {
-  post: post28,
+  post: post29,
 }
 
 /**
  * Update application icon
  */
-export const post29 = oc
+export const post30 = oc
   .route({
     description: 'Update application icon',
     inputStructure: 'detailed',
@@ -2722,13 +2762,13 @@ export const post29 = oc
   .output(zPostAppsByAppIdIconResponse)
 
 export const icon = {
-  post: post29,
+  post: post30,
 }
 
 /**
  * Get message details by ID
  */
-export const get39 = oc
+export const get40 = oc
   .route({
     description: 'Get message details by ID',
     inputStructure: 'detailed',
@@ -2745,7 +2785,7 @@ export const get39 = oc
   })
 
 export const byMessageId2 = {
-  get: get39,
+  get: get40,
 }
 
 export const messages = {
@@ -2757,7 +2797,7 @@ export const messages = {
  *
  * Update application model configuration
  */
-export const post30 = oc
+export const post31 = oc
   .route({
     description: 'Update application model configuration',
     inputStructure: 'detailed',
@@ -2774,13 +2814,13 @@ export const post30 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const modelConfig = {
-  post: post30,
+  post: post31,
 }
 
 /**
  * Check if app name is available
  */
-export const post31 = oc
+export const post32 = oc
   .route({
     description: 'Check if app name is available',
     inputStructure: 'detailed',
@@ -2793,10 +2833,10 @@ export const post31 = oc
   .output(zPostAppsByAppIdNameResponse)
 
 export const name = {
-  post: post31,
+  post: post32,
 }
 
-export const get40 = oc
+export const get41 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2820,10 +2860,10 @@ export const get40 = oc
   })
 
 export const status2 = {
-  get: get40,
+  get: get41,
 }
 
-export const get41 = oc
+export const get42 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2883,12 +2923,12 @@ export const put2 = oc
   })
 
 export const networkAccessGroup = {
-  get: get41,
+  get: get42,
   put: put2,
   status: status2,
 }
 
-export const post32 = oc
+export const post33 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2900,13 +2940,13 @@ export const post32 = oc
   .output(zPostAppsByAppIdPublishToCreatorsPlatformResponse)
 
 export const publishToCreatorsPlatform = {
-  post: post32,
+  post: post33,
 }
 
 /**
  * Refresh MCP server configuration and regenerate server code
  */
-export const post33 = oc
+export const post34 = oc
   .route({
     description: 'Refresh MCP server configuration and regenerate server code',
     inputStructure: 'detailed',
@@ -2920,13 +2960,13 @@ export const post33 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const refresh = {
-  post: post33,
+  post: post34,
 }
 
 /**
  * Get MCP server configuration for an application
  */
-export const get42 = oc
+export const get43 = oc
   .route({
     description: 'Get MCP server configuration for an application',
     inputStructure: 'detailed',
@@ -2942,7 +2982,7 @@ export const get42 = oc
 /**
  * Create MCP server configuration for an application
  */
-export const post34 = oc
+export const post35 = oc
   .route({
     description: 'Create MCP server configuration for an application',
     inputStructure: 'detailed',
@@ -2973,8 +3013,8 @@ export const put3 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const server = {
-  get: get42,
-  post: post34,
+  get: get43,
+  post: post35,
   put: put3,
   refresh,
 }
@@ -2982,7 +3022,7 @@ export const server = {
 /**
  * Reset access token for application site
  */
-export const post35 = oc
+export const post36 = oc
   .route({
     description: 'Reset access token for application site',
     inputStructure: 'detailed',
@@ -2996,13 +3036,13 @@ export const post35 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const accessTokenReset = {
-  post: post35,
+  post: post36,
 }
 
 /**
  * Update application site configuration
  */
-export const post36 = oc
+export const post37 = oc
   .route({
     description: 'Update application site configuration',
     inputStructure: 'detailed',
@@ -3016,14 +3056,14 @@ export const post36 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const site = {
-  post: post36,
+  post: post37,
   accessTokenReset,
 }
 
 /**
  * Enable or disable app site
  */
-export const post37 = oc
+export const post38 = oc
   .route({
     description: 'Enable or disable app site',
     inputStructure: 'detailed',
@@ -3036,7 +3076,7 @@ export const post37 = oc
   .output(zPostAppsByAppIdSiteEnableResponse)
 
 export const siteEnable = {
-  post: post37,
+  post: post38,
 }
 
 /**
@@ -3057,7 +3097,7 @@ export const delete7 = oc
 /**
  * Star an application for the current account
  */
-export const post38 = oc
+export const post39 = oc
   .route({
     description: 'Star an application for the current account',
     inputStructure: 'detailed',
@@ -3071,13 +3111,13 @@ export const post38 = oc
 
 export const star = {
   delete: delete7,
-  post: post38,
+  post: post39,
 }
 
 /**
  * Get average response time statistics for an application
  */
-export const get43 = oc
+export const get44 = oc
   .route({
     description: 'Get average response time statistics for an application',
     inputStructure: 'detailed',
@@ -3096,13 +3136,13 @@ export const get43 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const averageResponseTime = {
-  get: get43,
+  get: get44,
 }
 
 /**
  * Get average session interaction statistics for an application
  */
-export const get44 = oc
+export const get45 = oc
   .route({
     description: 'Get average session interaction statistics for an application',
     inputStructure: 'detailed',
@@ -3121,13 +3161,13 @@ export const get44 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const averageSessionInteractions = {
-  get: get44,
+  get: get45,
 }
 
 /**
  * Get daily conversation statistics for an application
  */
-export const get45 = oc
+export const get46 = oc
   .route({
     description: 'Get daily conversation statistics for an application',
     inputStructure: 'detailed',
@@ -3146,13 +3186,13 @@ export const get45 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const dailyConversations = {
-  get: get45,
+  get: get46,
 }
 
 /**
  * Get daily terminal/end-user statistics for an application
  */
-export const get46 = oc
+export const get47 = oc
   .route({
     description: 'Get daily terminal/end-user statistics for an application',
     inputStructure: 'detailed',
@@ -3171,13 +3211,13 @@ export const get46 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const dailyEndUsers = {
-  get: get46,
+  get: get47,
 }
 
 /**
  * Get daily message statistics for an application
  */
-export const get47 = oc
+export const get48 = oc
   .route({
     description: 'Get daily message statistics for an application',
     inputStructure: 'detailed',
@@ -3196,13 +3236,13 @@ export const get47 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const dailyMessages = {
-  get: get47,
+  get: get48,
 }
 
 /**
  * Get daily token cost statistics for an application
  */
-export const get48 = oc
+export const get49 = oc
   .route({
     description: 'Get daily token cost statistics for an application',
     inputStructure: 'detailed',
@@ -3221,13 +3261,13 @@ export const get48 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const tokenCosts = {
-  get: get48,
+  get: get49,
 }
 
 /**
  * Get tokens per second statistics for an application
  */
-export const get49 = oc
+export const get50 = oc
   .route({
     description: 'Get tokens per second statistics for an application',
     inputStructure: 'detailed',
@@ -3246,13 +3286,13 @@ export const get49 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const tokensPerSecond = {
-  get: get49,
+  get: get50,
 }
 
 /**
  * Get user satisfaction rate statistics for an application
  */
-export const get50 = oc
+export const get51 = oc
   .route({
     description: 'Get user satisfaction rate statistics for an application',
     inputStructure: 'detailed',
@@ -3271,7 +3311,7 @@ export const get50 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const userSatisfactionRate = {
-  get: get50,
+  get: get51,
 }
 
 export const statistics = {
@@ -3290,7 +3330,7 @@ export const statistics = {
  *
  * Get available TTS voices for a specific language
  */
-export const get51 = oc
+export const get52 = oc
   .route({
     description: 'Get available TTS voices for a specific language',
     inputStructure: 'detailed',
@@ -3316,7 +3356,7 @@ export const get51 = oc
   })
 
 export const voices = {
-  get: get51,
+  get: get52,
 }
 
 /**
@@ -3324,7 +3364,7 @@ export const voices = {
  *
  * Convert text to speech for chat messages
  */
-export const post39 = oc
+export const post40 = oc
   .route({
     description: 'Convert text to speech for chat messages',
     inputStructure: 'detailed',
@@ -3348,14 +3388,14 @@ export const post39 = oc
   })
 
 export const textToAudio = {
-  post: post39,
+  post: post40,
   voices,
 }
 
 /**
  * Get app tracing configuration
  */
-export const get52 = oc
+export const get53 = oc
   .route({
     description: 'Get app tracing configuration',
     inputStructure: 'detailed',
@@ -3370,7 +3410,7 @@ export const get52 = oc
 /**
  * Update app tracing configuration
  */
-export const post40 = oc
+export const post41 = oc
   .route({
     description: 'Update app tracing configuration',
     inputStructure: 'detailed',
@@ -3392,11 +3432,11 @@ export const post40 = oc
   })
 
 export const trace = {
-  get: get52,
-  post: post40,
+  get: get53,
+  post: post41,
 }
 
-export const get53 = oc
+export const get54 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3417,7 +3457,7 @@ export const get53 = oc
   })
 
 export const traceCapabilities = {
-  get: get53,
+  get: get54,
 }
 
 /**
@@ -3453,7 +3493,7 @@ export const delete8 = oc
 /**
  * Get tracing configuration for an application
  */
-export const get54 = oc
+export const get55 = oc
   .route({
     description: 'Get tracing configuration for an application',
     inputStructure: 'detailed',
@@ -3511,7 +3551,7 @@ export const patch = oc
  *
  * Create a new tracing configuration for an application
  */
-export const post41 = oc
+export const post42 = oc
   .route({
     description: 'Create a new tracing configuration for an application',
     inputStructure: 'detailed',
@@ -3541,12 +3581,12 @@ export const post41 = oc
 
 export const traceConfig = {
   delete: delete8,
-  get: get54,
+  get: get55,
   patch,
-  post: post41,
+  post: post42,
 }
 
-export const post42 = oc
+export const post43 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3575,10 +3615,10 @@ export const post42 = oc
   })
 
 export const retry = {
-  post: post42,
+  post: post43,
 }
 
-export const get55 = oc
+export const get56 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3599,7 +3639,7 @@ export const get55 = oc
   })
 
 export const bySourceId = {
-  get: get55,
+  get: get56,
   retry,
 }
 
@@ -3614,7 +3654,7 @@ export const traceRuns = {
 /**
  * Update app trigger (enable/disable)
  */
-export const post43 = oc
+export const post44 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3636,13 +3676,13 @@ export const post43 = oc
   })
 
 export const triggerEnable = {
-  post: post43,
+  post: post44,
 }
 
 /**
  * Get app triggers list
  */
-export const get56 = oc
+export const get57 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3656,13 +3696,13 @@ export const get56 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const triggers = {
-  get: get56,
+  get: get57,
 }
 
 /**
  * List the groups and members a private web app lets in
  */
-export const get57 = oc
+export const get58 = oc
   .route({
     description: 'List the groups and members a private web app lets in',
     inputStructure: 'detailed',
@@ -3679,7 +3719,7 @@ export const get57 = oc
   })
 
 export const subjects = {
-  get: get57,
+  get: get58,
 }
 
 /**
@@ -3714,7 +3754,7 @@ export const webappAccess = {
  *
  * Search identities in the visible logs of a Workflow app
  */
-export const get58 = oc
+export const get59 = oc
   .route({
     description: 'Search identities in the visible logs of a Workflow app',
     inputStructure: 'detailed',
@@ -3737,7 +3777,7 @@ export const get58 = oc
   })
 
 export const identityOptions2 = {
-  get: get58,
+  get: get59,
 }
 
 /**
@@ -3745,7 +3785,7 @@ export const identityOptions2 = {
  *
  * Get workflow application execution logs
  */
-export const get59 = oc
+export const get60 = oc
   .route({
     description: 'Get workflow application execution logs',
     inputStructure: 'detailed',
@@ -3768,7 +3808,7 @@ export const get59 = oc
   })
 
 export const workflowAppLogs = {
-  get: get59,
+  get: get60,
   identityOptions: identityOptions2,
 }
 
@@ -3777,7 +3817,7 @@ export const workflowAppLogs = {
  *
  * Read the caller's latest Workflow CSV export and its submitted filters
  */
-export const get60 = oc
+export const get61 = oc
   .route({
     description: "Read the caller's latest Workflow CSV export and its submitted filters",
     inputStructure: 'detailed',
@@ -3796,7 +3836,7 @@ export const get60 = oc
   })
 
 export const latest2 = {
-  get: get60,
+  get: get61,
 }
 
 /**
@@ -3804,7 +3844,7 @@ export const latest2 = {
  *
  * Count CSV rows for published Workflow runs matching the Logs filters
  */
-export const get61 = oc
+export const get62 = oc
   .route({
     description: 'Count CSV rows for published Workflow runs matching the Logs filters',
     inputStructure: 'detailed',
@@ -3829,7 +3869,7 @@ export const get61 = oc
   })
 
 export const preview5 = {
-  get: get61,
+  get: get62,
 }
 
 /**
@@ -3837,7 +3877,7 @@ export const preview5 = {
  *
  * Cancel a queued Workflow CSV export task
  */
-export const post44 = oc
+export const post45 = oc
   .route({
     description: 'Cancel a queued Workflow CSV export task',
     inputStructure: 'detailed',
@@ -3858,7 +3898,7 @@ export const post44 = oc
   })
 
 export const cancel2 = {
-  post: post44,
+  post: post45,
 }
 
 /**
@@ -3866,7 +3906,7 @@ export const cancel2 = {
  *
  * Download a completed Workflow CSV from object storage or the Console API
  */
-export const get62 = oc
+export const get63 = oc
   .route({
     description: 'Download a completed Workflow CSV from object storage or the Console API',
     inputStructure: 'detailed',
@@ -3893,7 +3933,7 @@ export const get62 = oc
   })
 
 export const file2 = {
-  get: get62,
+  get: get63,
 }
 
 /**
@@ -3901,7 +3941,7 @@ export const file2 = {
  *
  * Get the current status of a Workflow CSV export task
  */
-export const get63 = oc
+export const get64 = oc
   .route({
     description: 'Get the current status of a Workflow CSV export task',
     inputStructure: 'detailed',
@@ -3950,7 +3990,7 @@ export const put5 = oc
   })
 
 export const byTaskId4 = {
-  get: get63,
+  get: get64,
   put: put5,
   cancel: cancel2,
   file: file2,
@@ -3961,7 +4001,7 @@ export const byTaskId4 = {
  *
  * Create a pending CSV export task for published runs in a Workflow app
  */
-export const post45 = oc
+export const post46 = oc
   .route({
     description: 'Create a pending CSV export task for published runs in a Workflow app',
     inputStructure: 'detailed',
@@ -3989,7 +4029,7 @@ export const post45 = oc
   })
 
 export const workflowLogExports = {
-  post: post45,
+  post: post46,
   latest: latest2,
   preview: preview5,
   byTaskId: byTaskId4,
@@ -4000,7 +4040,7 @@ export const workflowLogExports = {
  *
  * Get workflow runs count statistics
  */
-export const get64 = oc
+export const get65 = oc
   .route({
     description: 'Get workflow runs count statistics',
     inputStructure: 'detailed',
@@ -4020,7 +4060,7 @@ export const get64 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const count3 = {
-  get: get64,
+  get: get65,
 }
 
 /**
@@ -4028,7 +4068,7 @@ export const count3 = {
  *
  * Stop running workflow task
  */
-export const post46 = oc
+export const post47 = oc
   .route({
     description: 'Stop running workflow task',
     inputStructure: 'detailed',
@@ -4043,7 +4083,7 @@ export const post46 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const stop3 = {
-  post: post46,
+  post: post47,
 }
 
 export const byTaskId5 = {
@@ -4057,7 +4097,7 @@ export const tasks = {
 /**
  * Get the internal node executions of one workflow tool invocation
  */
-export const get65 = oc
+export const get66 = oc
   .route({
     description: 'Get the internal node executions of one workflow tool invocation',
     inputStructure: 'detailed',
@@ -4075,7 +4115,7 @@ export const get65 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const children = {
-  get: get65,
+  get: get66,
 }
 
 export const byNodeExecutionId = {
@@ -4087,7 +4127,7 @@ export const byNodeExecutionId = {
  *
  * Get workflow run node execution list
  */
-export const get66 = oc
+export const get67 = oc
   .route({
     description: 'Get workflow run node execution list',
     inputStructure: 'detailed',
@@ -4102,7 +4142,7 @@ export const get66 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const nodeExecutions = {
-  get: get66,
+  get: get67,
   byNodeExecutionId,
 }
 
@@ -4111,7 +4151,7 @@ export const nodeExecutions = {
  *
  * Get workflow run detail
  */
-export const get67 = oc
+export const get68 = oc
   .route({
     description: 'Get workflow run detail',
     inputStructure: 'detailed',
@@ -4126,14 +4166,14 @@ export const get67 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const byRunId = {
-  get: get67,
+  get: get68,
   nodeExecutions,
 }
 
 /**
  * Create a ToolFile from one workflow Agent Binding file and return its download URL
  */
-export const post47 = oc
+export const post48 = oc
   .route({
     description:
       'Create a ToolFile from one workflow Agent Binding file and return its download URL',
@@ -4159,13 +4199,13 @@ export const post47 = oc
   })
 
 export const download4 = {
-  post: post47,
+  post: post48,
 }
 
 /**
  * Read a text/binary preview file in a workflow Agent node sandbox
  */
-export const get68 = oc
+export const get69 = oc
   .route({
     description: 'Read a text/binary preview file in a workflow Agent node sandbox',
     inputStructure: 'detailed',
@@ -4189,13 +4229,13 @@ export const get68 = oc
   })
 
 export const read = {
-  get: get68,
+  get: get69,
 }
 
 /**
  * List a directory in a workflow Agent node sandbox
  */
-export const get69 = oc
+export const get70 = oc
   .route({
     description: 'List a directory in a workflow Agent node sandbox',
     inputStructure: 'detailed',
@@ -4219,7 +4259,7 @@ export const get69 = oc
   })
 
 export const files3 = {
-  get: get69,
+  get: get70,
   download: download4,
   read,
 }
@@ -4245,7 +4285,7 @@ export const byWorkflowRunId = {
  *
  * Get workflow run list
  */
-export const get70 = oc
+export const get71 = oc
   .route({
     description: 'Get workflow run list',
     inputStructure: 'detailed',
@@ -4265,7 +4305,7 @@ export const get70 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const workflowRuns2 = {
-  get: get70,
+  get: get71,
   count: count3,
   tasks,
   byRunId,
@@ -4277,7 +4317,7 @@ export const workflowRuns2 = {
  *
  * Get all users in current tenant for mentions
  */
-export const get71 = oc
+export const get72 = oc
   .route({
     description: 'Get all users in current tenant for mentions',
     inputStructure: 'detailed',
@@ -4295,7 +4335,7 @@ export const get71 = oc
   })
 
 export const mentionUsers = {
-  get: get71,
+  get: get72,
 }
 
 /**
@@ -4358,7 +4398,7 @@ export const byReplyId = {
  *
  * Add a reply to a workflow comment
  */
-export const post48 = oc
+export const post49 = oc
   .route({
     description: 'Add a reply to a workflow comment',
     inputStructure: 'detailed',
@@ -4382,7 +4422,7 @@ export const post48 = oc
   })
 
 export const replies = {
-  post: post48,
+  post: post49,
   byReplyId,
 }
 
@@ -4391,7 +4431,7 @@ export const replies = {
  *
  * Resolve a workflow comment
  */
-export const post49 = oc
+export const post50 = oc
   .route({
     description: 'Resolve a workflow comment',
     inputStructure: 'detailed',
@@ -4409,7 +4449,7 @@ export const post49 = oc
   })
 
 export const resolve = {
-  post: post49,
+  post: post50,
 }
 
 /**
@@ -4440,7 +4480,7 @@ export const delete10 = oc
  *
  * Get a specific workflow comment
  */
-export const get72 = oc
+export const get73 = oc
   .route({
     description: 'Get a specific workflow comment',
     inputStructure: 'detailed',
@@ -4486,7 +4526,7 @@ export const put7 = oc
 
 export const byCommentId = {
   delete: delete10,
-  get: get72,
+  get: get73,
   put: put7,
   replies,
   resolve,
@@ -4497,7 +4537,7 @@ export const byCommentId = {
  *
  * Get all comments for a workflow
  */
-export const get73 = oc
+export const get74 = oc
   .route({
     description: 'Get all comments for a workflow',
     inputStructure: 'detailed',
@@ -4519,7 +4559,7 @@ export const get73 = oc
  *
  * Create a new workflow comment
  */
-export const post50 = oc
+export const post51 = oc
   .route({
     description: 'Create a new workflow comment',
     inputStructure: 'detailed',
@@ -4543,8 +4583,8 @@ export const post50 = oc
   })
 
 export const comments = {
-  get: get73,
-  post: post50,
+  get: get74,
+  post: post51,
   mentionUsers,
   byCommentId,
 }
@@ -4552,7 +4592,7 @@ export const comments = {
 /**
  * Get workflow average app interaction statistics
  */
-export const get74 = oc
+export const get75 = oc
   .route({
     description: 'Get workflow average app interaction statistics',
     inputStructure: 'detailed',
@@ -4571,13 +4611,13 @@ export const get74 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const averageAppInteractions = {
-  get: get74,
+  get: get75,
 }
 
 /**
  * Get workflow daily runs statistics
  */
-export const get75 = oc
+export const get76 = oc
   .route({
     description: 'Get workflow daily runs statistics',
     inputStructure: 'detailed',
@@ -4596,13 +4636,13 @@ export const get75 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const dailyConversations2 = {
-  get: get75,
+  get: get76,
 }
 
 /**
  * Get workflow daily terminals statistics
  */
-export const get76 = oc
+export const get77 = oc
   .route({
     description: 'Get workflow daily terminals statistics',
     inputStructure: 'detailed',
@@ -4621,13 +4661,13 @@ export const get76 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const dailyTerminals = {
-  get: get76,
+  get: get77,
 }
 
 /**
  * Get workflow daily token cost statistics
  */
-export const get77 = oc
+export const get78 = oc
   .route({
     description: 'Get workflow daily token cost statistics',
     inputStructure: 'detailed',
@@ -4646,7 +4686,7 @@ export const get77 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const tokenCosts2 = {
-  get: get77,
+  get: get78,
 }
 
 export const statistics2 = {
@@ -4664,7 +4704,7 @@ export const workflow = {
 /**
  * Convert the active published workflow between standard and evaluation kinds
  */
-export const post51 = oc
+export const post52 = oc
   .route({
     description: 'Convert the active published workflow between standard and evaluation kinds',
     inputStructure: 'detailed',
@@ -4686,7 +4726,7 @@ export const post51 = oc
   })
 
 export const convertType = {
-  post: post51,
+  post: post52,
 }
 
 /**
@@ -4694,7 +4734,7 @@ export const convertType = {
  *
  * Get default block configuration by type
  */
-export const get78 = oc
+export const get79 = oc
   .route({
     description: 'Get default block configuration by type',
     inputStructure: 'detailed',
@@ -4714,7 +4754,7 @@ export const get78 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const byBlockType = {
-  get: get78,
+  get: get79,
 }
 
 /**
@@ -4722,7 +4762,7 @@ export const byBlockType = {
  *
  * Get default block configurations for workflow
  */
-export const get79 = oc
+export const get80 = oc
   .route({
     description: 'Get default block configurations for workflow',
     inputStructure: 'detailed',
@@ -4737,7 +4777,7 @@ export const get79 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const defaultWorkflowBlockConfigs = {
-  get: get79,
+  get: get80,
   byBlockType,
 }
 
@@ -4746,7 +4786,7 @@ export const defaultWorkflowBlockConfigs = {
  *
  * Get conversation variables for workflow
  */
-export const get80 = oc
+export const get81 = oc
   .route({
     description: 'Get conversation variables for workflow',
     inputStructure: 'detailed',
@@ -4766,7 +4806,7 @@ export const get80 = oc
  *
  * Update conversation variables for workflow draft
  */
-export const post52 = oc
+export const post53 = oc
   .route({
     description: 'Update conversation variables for workflow draft',
     inputStructure: 'detailed',
@@ -4786,14 +4826,14 @@ export const post52 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const conversationVariables2 = {
-  get: get80,
-  post: post52,
+  get: get81,
+  post: post53,
 }
 
 /**
  * Get environment variables for workflow
  */
-export const get81 = oc
+export const get82 = oc
   .route({
     description: 'Get environment variables for workflow',
     inputStructure: 'detailed',
@@ -4814,7 +4854,7 @@ export const get81 = oc
  *
  * Update environment variables for workflow draft
  */
-export const post53 = oc
+export const post54 = oc
   .route({
     description: 'Update environment variables for workflow draft',
     inputStructure: 'detailed',
@@ -4835,11 +4875,11 @@ export const post53 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const environmentVariables = {
-  get: get81,
-  post: post53,
+  get: get82,
+  post: post54,
 }
 
-export const post54 = oc
+export const post55 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4856,7 +4896,7 @@ export const post54 = oc
   .output(zPostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindResponse)
 
 export const rebind = {
-  post: post54,
+  post: post55,
 }
 
 export const byNodeId5 = {
@@ -4870,7 +4910,7 @@ export const externalAgentBindings = {
 /**
  * Update draft workflow features
  */
-export const post55 = oc
+export const post56 = oc
   .route({
     description: 'Update draft workflow features',
     inputStructure: 'detailed',
@@ -4889,7 +4929,7 @@ export const post55 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const features = {
-  post: post55,
+  post: post56,
 }
 
 /**
@@ -4897,7 +4937,7 @@ export const features = {
  *
  * Test human input delivery for workflow
  */
-export const post56 = oc
+export const post57 = oc
   .route({
     description: 'Test human input delivery for workflow',
     inputStructure: 'detailed',
@@ -4917,7 +4957,7 @@ export const post56 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const deliveryTest = {
-  post: post56,
+  post: post57,
 }
 
 /**
@@ -4925,7 +4965,7 @@ export const deliveryTest = {
  *
  * Get human input form preview for workflow
  */
-export const post57 = oc
+export const post58 = oc
   .route({
     description: 'Get human input form preview for workflow',
     inputStructure: 'detailed',
@@ -4945,7 +4985,7 @@ export const post57 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const preview6 = {
-  post: post57,
+  post: post58,
 }
 
 /**
@@ -4953,7 +4993,7 @@ export const preview6 = {
  *
  * Submit human input form preview for workflow
  */
-export const post58 = oc
+export const post59 = oc
   .route({
     description: 'Submit human input form preview for workflow',
     inputStructure: 'detailed',
@@ -4973,7 +5013,7 @@ export const post58 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const run5 = {
-  post: post58,
+  post: post59,
 }
 
 export const form2 = {
@@ -4981,7 +5021,7 @@ export const form2 = {
   run: run5,
 }
 
-export const post59 = oc
+export const post60 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4999,7 +5039,7 @@ export const post59 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const test2 = {
-  post: post59,
+  post: post60,
 }
 
 export const messageTemplate2 = {
@@ -5025,7 +5065,7 @@ export const humanInput2 = {
  *
  * Run draft workflow iteration node
  */
-export const post60 = oc
+export const post61 = oc
   .route({
     description: 'Run draft workflow iteration node',
     inputStructure: 'detailed',
@@ -5048,7 +5088,7 @@ export const post60 = oc
   })
 
 export const run6 = {
-  post: post60,
+  post: post61,
 }
 
 export const byNodeId7 = {
@@ -5068,7 +5108,7 @@ export const iteration2 = {
  *
  * Run draft workflow loop node
  */
-export const post61 = oc
+export const post62 = oc
   .route({
     description: 'Run draft workflow loop node',
     inputStructure: 'detailed',
@@ -5091,7 +5131,7 @@ export const post61 = oc
   })
 
 export const run7 = {
-  post: post61,
+  post: post62,
 }
 
 export const byNodeId8 = {
@@ -5109,7 +5149,7 @@ export const loop2 = {
 /**
  * Return candidates for the admitted workflow or snippet node
  */
-export const get82 = oc
+export const get83 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5125,13 +5165,13 @@ export const get82 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const candidates = {
-  get: get82,
+  get: get83,
 }
 
 /**
  * Copy the admitted node’s roster Agent into an inline Agent
  */
-export const post62 = oc
+export const post63 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5156,13 +5196,13 @@ export const post62 = oc
   })
 
 export const copyFromRoster = {
-  post: post62,
+  post: post63,
 }
 
 /**
  * Return the number of workflow nodes using the selected snapshot
  */
-export const post63 = oc
+export const post64 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5181,13 +5221,13 @@ export const post63 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const impact = {
-  post: post63,
+  post: post64,
 }
 
 /**
  * Save the admitted workflow or snippet node’s configuration
  */
-export const post64 = oc
+export const post65 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5215,13 +5255,13 @@ export const post64 = oc
   })
 
 export const saveToRoster = {
-  post: post64,
+  post: post65,
 }
 
 /**
  * Validate the configuration for the admitted workflow or snippet
  */
-export const post65 = oc
+export const post66 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5245,13 +5285,13 @@ export const post65 = oc
   })
 
 export const validate = {
-  post: post65,
+  post: post66,
 }
 
 /**
  * Return the Composer state for the admitted workflow or snippet node
  */
-export const get83 = oc
+export const get84 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -5304,7 +5344,7 @@ export const put8 = oc
   })
 
 export const agentComposer = {
-  get: get83,
+  get: get84,
   put: put8,
   candidates,
   copyFromRoster,
@@ -5316,7 +5356,7 @@ export const agentComposer = {
 /**
  * Get last run result for draft workflow node
  */
-export const get84 = oc
+export const get85 = oc
   .route({
     description: 'Get last run result for draft workflow node',
     inputStructure: 'detailed',
@@ -5330,7 +5370,7 @@ export const get84 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const lastRun = {
-  get: get84,
+  get: get85,
 }
 
 /**
@@ -5338,7 +5378,7 @@ export const lastRun = {
  *
  * Run draft workflow node
  */
-export const post66 = oc
+export const post67 = oc
   .route({
     description: 'Run draft workflow node',
     inputStructure: 'detailed',
@@ -5361,7 +5401,7 @@ export const post66 = oc
   })
 
 export const run8 = {
-  post: post66,
+  post: post67,
 }
 
 /**
@@ -5369,7 +5409,7 @@ export const run8 = {
  *
  * Poll for trigger events and execute single node when event arrives
  */
-export const post67 = oc
+export const post68 = oc
   .route({
     description: 'Poll for trigger events and execute single node when event arrives',
     inputStructure: 'detailed',
@@ -5384,7 +5424,7 @@ export const post67 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const run9 = {
-  post: post67,
+  post: post68,
 }
 
 export const trigger = {
@@ -5411,7 +5451,7 @@ export const delete11 = oc
 /**
  * Get variables for a specific node
  */
-export const get85 = oc
+export const get86 = oc
   .route({
     description: 'Get variables for a specific node',
     inputStructure: 'detailed',
@@ -5426,7 +5466,7 @@ export const get85 = oc
 
 export const variables = {
   delete: delete11,
-  get: get85,
+  get: get86,
 }
 
 export const byNodeId9 = {
@@ -5446,7 +5486,7 @@ export const nodes7 = {
  *
  * Run draft workflow
  */
-export const post68 = oc
+export const post69 = oc
   .route({
     description: 'Run draft workflow',
     inputStructure: 'detailed',
@@ -5470,13 +5510,13 @@ export const post68 = oc
   })
 
 export const run10 = {
-  post: post68,
+  post: post69,
 }
 
 /**
  * Server-Sent Events stream of inspector deltas for a draft workflow run.
  */
-export const get86 = oc
+export const get87 = oc
   .route({
     description: 'Server-Sent Events stream of inspector deltas for a draft workflow run.',
     inputStructure: 'detailed',
@@ -5493,13 +5533,13 @@ export const get86 = oc
   })
 
 export const events = {
-  get: get86,
+  get: get87,
 }
 
 /**
  * Full value for one declared output, including signed download URL for files.
  */
-export const get87 = oc
+export const get88 = oc
   .route({
     description: 'Full value for one declared output, including signed download URL for files.',
     inputStructure: 'detailed',
@@ -5522,7 +5562,7 @@ export const get87 = oc
   })
 
 export const preview7 = {
-  get: get87,
+  get: get88,
 }
 
 export const byOutputName = {
@@ -5532,7 +5572,7 @@ export const byOutputName = {
 /**
  * One node's declared outputs for a draft workflow run.
  */
-export const get88 = oc
+export const get89 = oc
   .route({
     description: "One node's declared outputs for a draft workflow run.",
     inputStructure: 'detailed',
@@ -5550,14 +5590,14 @@ export const get88 = oc
   })
 
 export const byNodeId10 = {
-  get: get88,
+  get: get89,
   byOutputName,
 }
 
 /**
  * Snapshot of every node's declared outputs for a draft workflow run.
  */
-export const get89 = oc
+export const get90 = oc
   .route({
     description: "Snapshot of every node's declared outputs for a draft workflow run.",
     inputStructure: 'detailed',
@@ -5574,7 +5614,7 @@ export const get89 = oc
   })
 
 export const nodeOutputs = {
-  get: get89,
+  get: get90,
   events,
   byNodeId: byNodeId10,
 }
@@ -5590,7 +5630,7 @@ export const runs = {
 /**
  * Get system variables for workflow
  */
-export const get90 = oc
+export const get91 = oc
   .route({
     description: 'Get system variables for workflow',
     inputStructure: 'detailed',
@@ -5604,13 +5644,13 @@ export const get90 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const systemVariables = {
-  get: get90,
+  get: get91,
 }
 
 /**
  * Check all EndUser test credentials in the current saved draft. No request body or draft hash is required. Returns readiness without creating a Run or executing tools; existing workspace OAuth credentials may be refreshed. Actual test execution checks credentials again.
  */
-export const post69 = oc
+export const post70 = oc
   .route({
     description:
       'Check all EndUser test credentials in the current saved draft. No request body or draft hash is required. Returns readiness without creating a Run or executing tools; existing workspace OAuth credentials may be refreshed. Actual test execution checks credentials again.',
@@ -5624,7 +5664,7 @@ export const post69 = oc
   .output(zPostAppsByAppIdWorkflowsDraftTestCredentialsPreflightResponse)
 
 export const preflight = {
-  post: post69,
+  post: post70,
 }
 
 export const testCredentials = {
@@ -5636,7 +5676,7 @@ export const testCredentials = {
  *
  * Poll for trigger events and execute full workflow when event arrives
  */
-export const post70 = oc
+export const post71 = oc
   .route({
     description: 'Poll for trigger events and execute full workflow when event arrives',
     inputStructure: 'detailed',
@@ -5659,7 +5699,7 @@ export const post70 = oc
   })
 
 export const run11 = {
-  post: post70,
+  post: post71,
 }
 
 /**
@@ -5667,7 +5707,7 @@ export const run11 = {
  *
  * Full workflow debug when the start node is a trigger
  */
-export const post71 = oc
+export const post72 = oc
   .route({
     description: 'Full workflow debug when the start node is a trigger',
     inputStructure: 'detailed',
@@ -5690,7 +5730,7 @@ export const post71 = oc
   })
 
 export const runAll = {
-  post: post71,
+  post: post72,
 }
 
 export const trigger2 = {
@@ -5741,7 +5781,7 @@ export const delete12 = oc
 /**
  * Get a specific workflow variable
  */
-export const get91 = oc
+export const get92 = oc
   .route({
     description: 'Get a specific workflow variable',
     inputStructure: 'detailed',
@@ -5787,7 +5827,7 @@ export const patch2 = oc
 
 export const byVariableId = {
   delete: delete12,
-  get: get91,
+  get: get92,
   patch: patch2,
   reset,
 }
@@ -5814,7 +5854,7 @@ export const delete13 = oc
  *
  * Get draft workflow variables
  */
-export const get92 = oc
+export const get93 = oc
   .route({
     description: 'Get draft workflow variables',
     inputStructure: 'detailed',
@@ -5838,7 +5878,7 @@ export const get92 = oc
 
 export const variables2 = {
   delete: delete13,
-  get: get92,
+  get: get93,
   byVariableId,
 }
 
@@ -5847,7 +5887,7 @@ export const variables2 = {
  *
  * Get draft workflow for an application
  */
-export const get93 = oc
+export const get94 = oc
   .route({
     description: 'Get draft workflow for an application',
     inputStructure: 'detailed',
@@ -5869,7 +5909,7 @@ export const get93 = oc
  *
  * Sync draft workflow configuration
  */
-export const post72 = oc
+export const post73 = oc
   .route({
     description: 'Sync draft workflow configuration',
     inputStructure: 'detailed',
@@ -5892,8 +5932,8 @@ export const post72 = oc
   })
 
 export const draft2 = {
-  get: get93,
-  post: post72,
+  get: get94,
+  post: post73,
   conversationVariables: conversationVariables2,
   environmentVariables,
   externalAgentBindings,
@@ -5913,7 +5953,7 @@ export const draft2 = {
 /**
  * Publish the draft as a reusable evaluation workflow
  */
-export const post73 = oc
+export const post74 = oc
   .route({
     description: 'Publish the draft as a reusable evaluation workflow',
     inputStructure: 'detailed',
@@ -5935,7 +5975,7 @@ export const post73 = oc
   })
 
 export const evaluation = {
-  post: post73,
+  post: post74,
 }
 
 /**
@@ -5943,7 +5983,7 @@ export const evaluation = {
  *
  * Get published workflow for an application
  */
-export const get94 = oc
+export const get95 = oc
   .route({
     description: 'Get published workflow for an application',
     inputStructure: 'detailed',
@@ -5960,7 +6000,7 @@ export const get94 = oc
 /**
  * Publish workflow
  */
-export const post74 = oc
+export const post75 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5983,15 +6023,15 @@ export const post74 = oc
   })
 
 export const publish = {
-  get: get94,
-  post: post74,
+  get: get95,
+  post: post75,
   evaluation,
 }
 
 /**
  * Server-Sent Events stream of inspector deltas for a published workflow run.
  */
-export const get95 = oc
+export const get96 = oc
   .route({
     description: 'Server-Sent Events stream of inspector deltas for a published workflow run.',
     inputStructure: 'detailed',
@@ -6008,13 +6048,13 @@ export const get95 = oc
   })
 
 export const events2 = {
-  get: get95,
+  get: get96,
 }
 
 /**
  * Full value for one declared output of a published run.
  */
-export const get96 = oc
+export const get97 = oc
   .route({
     description: 'Full value for one declared output of a published run.',
     inputStructure: 'detailed',
@@ -6041,7 +6081,7 @@ export const get96 = oc
   })
 
 export const preview8 = {
-  get: get96,
+  get: get97,
 }
 
 export const byOutputName2 = {
@@ -6051,7 +6091,7 @@ export const byOutputName2 = {
 /**
  * One node's declared outputs for a published workflow run.
  */
-export const get97 = oc
+export const get98 = oc
   .route({
     description: "One node's declared outputs for a published workflow run.",
     inputStructure: 'detailed',
@@ -6069,14 +6109,14 @@ export const get97 = oc
   })
 
 export const byNodeId11 = {
-  get: get97,
+  get: get98,
   byOutputName: byOutputName2,
 }
 
 /**
  * Snapshot of every node's declared outputs for a published workflow run.
  */
-export const get98 = oc
+export const get99 = oc
   .route({
     description: "Snapshot of every node's declared outputs for a published workflow run.",
     inputStructure: 'detailed',
@@ -6093,7 +6133,7 @@ export const get98 = oc
   })
 
 export const nodeOutputs2 = {
-  get: get98,
+  get: get99,
   events: events2,
   byNodeId: byNodeId11,
 }
@@ -6113,7 +6153,7 @@ export const published = {
 /**
  * Get webhook trigger for a node
  */
-export const get99 = oc
+export const get100 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -6135,7 +6175,7 @@ export const get99 = oc
   })
 
 export const webhook = {
-  get: get99,
+  get: get100,
 }
 
 export const triggers2 = {
@@ -6145,7 +6185,7 @@ export const triggers2 = {
 /**
  * Restore a published workflow version into the draft workflow
  */
-export const post75 = oc
+export const post76 = oc
   .route({
     description: 'Restore a published workflow version into the draft workflow',
     inputStructure: 'detailed',
@@ -6159,7 +6199,7 @@ export const post75 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const restore = {
-  post: post75,
+  post: post76,
 }
 
 /**
@@ -6214,7 +6254,7 @@ export const byWorkflowId = {
  *
  * Get all published workflows for an application
  */
-export const get100 = oc
+export const get101 = oc
   .route({
     description: 'Get all published workflows for an application',
     inputStructure: 'detailed',
@@ -6234,7 +6274,7 @@ export const get100 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 export const workflows3 = {
-  get: get100,
+  get: get101,
   convertType,
   defaultWorkflowBlockConfigs,
   draft: draft2,
@@ -6267,7 +6307,7 @@ export const delete15 = oc
 /**
  * Get application details
  */
-export const get101 = oc
+export const get102 = oc
   .route({
     description: 'Get application details',
     inputStructure: 'detailed',
@@ -6296,7 +6336,7 @@ export const put10 = oc
 
 export const byAppId2 = {
   delete: delete15,
-  get: get101,
+  get: get102,
   put: put10,
   advancedChat,
   agent,
@@ -6314,6 +6354,7 @@ export const byAppId2 = {
   conversationVariables,
   convertToWorkflow,
   copy,
+  desktop,
   difyBuilder,
   export: export2,
   externalAgentInvocations,
@@ -6367,7 +6408,7 @@ export const byApiKeyId = {
 /**
  * Get all API keys for an app
  */
-export const get102 = oc
+export const get103 = oc
   .route({
     description: 'Get all API keys for an app',
     inputStructure: 'detailed',
@@ -6382,7 +6423,7 @@ export const get102 = oc
 /**
  * Create a new API key for an app
  */
-export const post76 = oc
+export const post77 = oc
   .route({
     description: 'Create a new API key for an app',
     inputStructure: 'detailed',
@@ -6400,8 +6441,8 @@ export const post76 = oc
   })
 
 export const apiKeys = {
-  get: get102,
-  post: post76,
+  get: get103,
+  post: post77,
   byApiKeyId,
 }
 
@@ -6412,7 +6453,7 @@ export const byResourceId = {
 /**
  * Get list of applications with pagination and filtering
  */
-export const get103 = oc
+export const get104 = oc
   .route({
     description: 'Get list of applications with pagination and filtering',
     inputStructure: 'detailed',
@@ -6427,7 +6468,7 @@ export const get103 = oc
 /**
  * Create a new application
  */
-export const post77 = oc
+export const post78 = oc
   .route({
     description: 'Create a new application',
     inputStructure: 'detailed',
@@ -6441,8 +6482,8 @@ export const post77 = oc
   .output(zPostAppsResponse)
 
 export const apps = {
-  get: get103,
-  post: post77,
+  get: get104,
+  post: post78,
   imports,
   recent,
   starred,

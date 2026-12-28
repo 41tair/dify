@@ -122,6 +122,7 @@ api.document_error_handler(WorkflowRunArchiveDownloadNotReadyError, status=HTTPS
 console_ns = Namespace("console", description="Console management API operations", path="/")
 
 RESOURCE_MODULES = (
+    "controllers.console.app.desktop",
     "controllers.console.app.app_import",
     "controllers.console.explore.audio",
     "controllers.console.explore.completion",

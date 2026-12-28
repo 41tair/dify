@@ -12,9 +12,10 @@ createApp) rather than from inside another workflow.
 """
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
+from configs import dify_config
 from core.app.app_config.entities import ModelConfig
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_manager import ModelInstance, ModelManager
@@ -28,6 +29,7 @@ from core.workflow.generator.types import (
     WorkflowGenerationModeRequest,
 )
 from graphon.model_runtime.entities.model_entities import ModelType
+from services.workflow_generation.fragment_capabilities import Workspace
 from services.workflow_generation.runner import WorkflowGenerator
 
 logger = logging.getLogger(__name__)
@@ -228,3 +230,28 @@ class WorkflowGeneratorService:
             installed_tools = None
 
         return model_instance, model_parameters, tool_catalogue_entries, tool_catalogue_text, installed_tools
+
+    @staticmethod
+    def generate_fragments(
+        tenant_id: str, instruction: str, account_id: str, *, load_workspace: Callable[[], Workspace]
+    ) -> Iterator[dict[str, Any]]:
+        """Resolve the admitted tenant's model once. Return trace frames even on setup failure."""
+        from services.workflow_generation.fragments import generate
+
+        def resolve() -> ModelInstance:
+            """Return the default workspace LLM with workflow generation accounting."""
+            return ModelManager.for_tenant(
+                tenant_id=tenant_id,
+                request_metadata={
+                    "app_type": CreditUsageAppType.WORKFLOW,
+                    "created_by": CreditUsageCreatedBy.WORKFLOW_GENERATION,
+                },
+            ).get_default_model_instance(tenant_id=tenant_id, model_type=ModelType.LLM)
+
+        yield from generate(
+            instruction,
+            resolve,
+            dify_config.WORKFLOW_GENERATOR_NODE_BUILDER_MAX_WORKERS,
+            (tenant_id, account_id),
+            load_workspace=load_workspace,
+        )

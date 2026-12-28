@@ -8,7 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from controllers.common.fields import ErrorMessageResponse, SimpleDataResponse
-from controllers.common.schema import register_enum_models, register_response_schema_models, register_schema_models
+from controllers.common.rbac import RBACCheck, Workspace
+from controllers.common.schema import (
+    register_enum_models,
+    register_response_schema_models,
+    register_schema_models,
+    typed_event_stream_response,
+)
 from controllers.console import console_ns
 from controllers.console.app.error import (
     CompletionRequestError,
@@ -17,10 +23,13 @@ from controllers.console.app.error import (
     ProviderQuotaExceededError,
 )
 from controllers.console.app.wraps import with_session
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
+    RBACPermission,
     account_initialization_required,
     model_validate,
     setup_required,
+    validate_request,
     with_current_tenant_id,
 )
 from core.app.app_config.entities import ModelConfig
@@ -31,13 +40,17 @@ from core.helper.code_executor.python3.python3_code_provider import Python3CodeP
 from core.llm_generator.entities import RuleCodeGeneratePayload, RuleGeneratePayload, RuleStructuredOutputPayload
 from core.llm_generator.llm_generator import LLMGenerator, WorkflowInstructionSuggestionsCall
 from core.workflow.generator.types import WorkflowGenerateErrorCode, WorkflowGraphMode
+from extensions.application_services.workflow_generation import fragment_workspace
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs.external_api import error_responses
 from libs.helper import compact_generate_response, dump_response
 from libs.login import login_required
+from machinery.context import RequestContext
 from models import App
+from models.account import TenantAccountRole
 from services.workflow_generator_service import WorkflowGeneratorService
 from services.workflow_service import WorkflowService
 
@@ -815,5 +828,60 @@ class WorkflowGenerateStreamApi(Resource):
                 }
                 error_event = WorkflowGenerateResultEventResponse.model_validate(error_body)
                 yield f"data: {json.dumps(error_event.model_dump(mode='json'))}\n\n"
+
+        return compact_generate_response(generate())
+
+
+class FragmentWorkflowPayload(BaseModel):
+    instruction: str = Field(min_length=1, max_length=_MAX_INSTRUCTION_LENGTH, pattern=r"\S")
+
+
+class FragmentWorkflowEventResponse(ResponseModel):
+    """Each progress frame updates one span. Only the final frame can contain a graph."""
+
+    event: Literal["plan", "result"]
+    stage: str
+    task: str
+    start_ms: float
+    duration_ms: float | None
+    detail: dict[str, Any]
+    error: str
+    question: str = ""
+    options: list[str] = Field(default_factory=list)
+    app_name: str = ""
+    graph: WorkflowGraph | None = None
+
+
+register_schema_models(console_ns, FragmentWorkflowPayload)
+register_response_schema_models(console_ns, FragmentWorkflowEventResponse)
+
+
+@console_ns.route("/workflow-generate/fragments")
+class FragmentWorkflowApi(Resource):
+    @console_ns.doc("generate_workflow_fragments")
+    @console_ns.doc(description="Stream parallel workflow fragment generation and timing via SSE")
+    @console_ns.expect(console_ns.models[FragmentWorkflowPayload.__name__])
+    @typed_event_stream_response(console_ns, FragmentWorkflowEventResponse)
+    @console_ns.response(200, "Server-Sent Events", console_ns.models[FragmentWorkflowEventResponse.__name__])
+    @console_account_admission(
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
+        rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, Workspace())],
+    )
+    def post(self, context: RequestContext):
+        """Stream the admitted workspace's generation without mutating any app."""
+        payload = validate_request(FragmentWorkflowPayload)
+
+        def generate() -> Generator[str]:
+            """Serialize each timed update independently, preserving emission order."""
+            for update in WorkflowGeneratorService.generate_fragments(
+                context.active_workspace_id,
+                payload.instruction,
+                context.account_id,
+                load_workspace=lambda: fragment_workspace(
+                    application_services().triggers.providers, context.active_workspace_id, context.account_id
+                ),
+            ):
+                frame = FragmentWorkflowEventResponse.model_validate(update)
+                yield f"data: {frame.model_dump_json()}\n\n"
 
         return compact_generate_response(generate())

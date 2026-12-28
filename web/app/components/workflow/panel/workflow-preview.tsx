@@ -34,6 +34,7 @@ import TestConnections, { TestConnectionSetup } from './test-connections'
 import { useTestConnections } from './test-connections/use-test-connections'
 
 type WorkflowPreviewProps = Pick<ResultPanelProps, 'renderFailureActions'> & {
+  embedded?: boolean
   evaluationHref?: string
 }
 type WorkflowRunningData = Shape['workflowRunningData']
@@ -51,7 +52,11 @@ function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) 
   return undefined
 }
 
-const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPreviewProps) => {
+const WorkflowPreview = ({
+  renderFailureActions,
+  evaluationHref,
+  embedded,
+}: WorkflowPreviewProps) => {
   const { t } = useTranslation(['common', 'runLog', 'workflow'])
   const panelId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
@@ -164,19 +169,21 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
       ref={panelRef}
       id={panelId}
       className="relative flex h-full flex-col rounded-s-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
-      style={{ width: `${panelWidth}px` }}
+      style={{ width: embedded ? '100%' : `${panelWidth}px` }}
     >
-      <ResizeHandle
-        side="left"
-        value={panelWidth}
-        min={400}
-        max={maxPanelWidth}
-        controls={panelId}
-        label={t(($) => $['singleRun.testRun'], { ns: 'workflow' })}
-        onResize={setPreviewPanelWidth}
-        className="absolute inset-s-0.75 top-1/2 bottom-0 z-50 h-6 w-0.75 cursor-col-resize bg-state-base-handle"
-        onMouseDown={startResizing}
-      />
+      {!embedded && (
+        <ResizeHandle
+          side="left"
+          value={panelWidth}
+          min={400}
+          max={maxPanelWidth}
+          controls={panelId}
+          label={t(($) => $['singleRun.testRun'], { ns: 'workflow' })}
+          onResize={setPreviewPanelWidth}
+          className="absolute inset-s-0.75 top-1/2 bottom-0 z-50 h-6 w-0.75 cursor-col-resize bg-state-base-handle"
+          onMouseDown={startResizing}
+        />
+      )}
       <div className="flex items-center justify-between p-4 pb-1 text-base font-semibold text-text-primary">
         {`Test Run${workflowRunningData ? formatWorkflowRunIdentifier(workflowRunningData.result.finished_at, workflowRunningData.result.status) : ''}`}
         <div className="flex items-center gap-1">

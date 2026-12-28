@@ -140,6 +140,7 @@ def _import_node_package(package_name: str, *, excluded_modules: frozenset[str] 
 def register_nodes() -> None:
     """Import production node modules so they self-register with ``Node``."""
     _import_node_package("graphon.nodes")
+    importlib.import_module("adapters.desktop_preview")
     _import_node_package("core.workflow.nodes")
     _import_node_package("services.knowledge_fs.knowledge_retrieval_v2")
 

@@ -773,6 +773,20 @@ export const zNewAppResponse = z.object({
 })
 
 /**
+ * DesktopSendPayload
+ */
+export const zDesktopSendPayload = z.object({
+  device_id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+})
+
+/**
+ * DesktopSendResponse
+ */
+export const zDesktopSendResponse = z.object({
+  sent: z.boolean(),
+})
+
+/**
  * DifyBuilderFeatureUnavailableResponse
  *
  * Builder is not enabled for the workspace (the shared ``dify_builder_required`` gate).
@@ -2416,6 +2430,21 @@ export const zPaginatedConversationVariableResponse = z.object({
   limit: z.int(),
   page: z.int(),
   total: z.int(),
+})
+
+/**
+ * Device
+ */
+export const zDevice = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  name: z.string().min(1).max(80),
+})
+
+/**
+ * DesktopListResponse
+ */
+export const zDesktopListResponse = z.object({
+  devices: z.array(zDevice),
 })
 
 /**
@@ -8523,6 +8552,26 @@ export const zPostAppsByAppIdCopyPath = z.object({
 })
 
 export const zPostAppsByAppIdCopyResponse = z.union([zAppDetailWithSite, zAppImportResponse])
+
+export const zGetAppsByAppIdDesktopPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Online desktops
+ */
+export const zGetAppsByAppIdDesktopResponse = zDesktopListResponse
+
+export const zPostAppsByAppIdDesktopBody = zDesktopSendPayload
+
+export const zPostAppsByAppIdDesktopPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Desktop saved the app
+ */
+export const zPostAppsByAppIdDesktopResponse = zDesktopSendResponse
 
 export const zGetAppsByAppIdDifyBuilderAvailabilityPath = z.object({
   app_id: z.uuid(),

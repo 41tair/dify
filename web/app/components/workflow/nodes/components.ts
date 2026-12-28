@@ -22,6 +22,7 @@ import KnowledgeRetrievalV2Node from './knowledge-retrieval-v2/node'
 import KnowledgeRetrievalNode from './knowledge-retrieval/node'
 import ListFilterNode from './list-operator/node'
 import LLMNode from './llm/node'
+import LocalFileNode from './local-file/node'
 import LoopNode from './loop/node'
 import ParameterExtractorNode from './parameter-extractor/node'
 import QuestionClassifierNode from './question-classifier/node'
@@ -58,6 +59,7 @@ export const NodeComponentMap = {
   [BlockEnum.QuestionClassifier]: QuestionClassifierNode,
   [BlockEnum.IfElse]: IfElseNode,
   [BlockEnum.Code]: CodeNode,
+  [BlockEnum.LocalFile]: LocalFileNode,
   [BlockEnum.TemplateTransform]: TemplateTransformNode,
   [BlockEnum.HttpRequest]: HttpNode,
   [BlockEnum.Tool]: ToolNode,

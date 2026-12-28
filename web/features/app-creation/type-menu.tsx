@@ -1,6 +1,7 @@
 'use client'
 
 import type { CreateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
+import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -13,6 +14,7 @@ import {
 } from '@/app/components/step-by-step-tour/menu'
 
 export type CreateAppTypeMenuProps = {
+  workflowEntry?: ReactNode
   onSelectType: (mode: CreateAppPayload['mode']) => void
   onCreateTemplate?: () => void
   onImportDSL?: () => void
@@ -158,6 +160,7 @@ function AppTypes({
 }
 
 export function CreateAppTypeMenu({
+  workflowEntry,
   onSelectType,
   onCreateTemplate,
   onImportDSL,
@@ -196,6 +199,7 @@ export function CreateAppTypeMenu({
         })}
         className="w-64 max-w-[calc(100vw-2rem)] p-0"
       >
+        {workflowEntry}
         <AppTypes onSelectType={onSelectType} disabled={disabled || loading} />
         {(onCreateTemplate || onImportDSL) && <MenuSeparator className="m-0" />}
         <div className="p-1">

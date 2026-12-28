@@ -768,6 +768,18 @@ export type AppImportResponse = {
   warnings?: Array<DslImportWarning>
 }
 
+export type DesktopListResponse = {
+  devices: Array<Device>
+}
+
+export type DesktopSendPayload = {
+  device_id: string
+}
+
+export type DesktopSendResponse = {
+  sent: boolean
+}
+
 export type DifyBuilderAvailabilityResponse = {
   available: boolean
   default_model_id: string | null
@@ -2368,6 +2380,11 @@ export type ConversationVariableResponse = {
   updated_at?: number | null
   value?: string | null
   value_type: string
+}
+
+export type Device = {
+  id: string
+  name: string
 }
 
 export type CognitionModelResponse = {
@@ -7429,6 +7446,52 @@ export type PostAppsByAppIdCopyResponses = {
 
 export type PostAppsByAppIdCopyResponse =
   PostAppsByAppIdCopyResponses[keyof PostAppsByAppIdCopyResponses]
+
+export type GetAppsByAppIdDesktopData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/desktop'
+}
+
+export type GetAppsByAppIdDesktopErrors = {
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdDesktopError =
+  GetAppsByAppIdDesktopErrors[keyof GetAppsByAppIdDesktopErrors]
+
+export type GetAppsByAppIdDesktopResponses = {
+  200: DesktopListResponse
+}
+
+export type GetAppsByAppIdDesktopResponse =
+  GetAppsByAppIdDesktopResponses[keyof GetAppsByAppIdDesktopResponses]
+
+export type PostAppsByAppIdDesktopData = {
+  body: DesktopSendPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/desktop'
+}
+
+export type PostAppsByAppIdDesktopErrors = {
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdDesktopError =
+  PostAppsByAppIdDesktopErrors[keyof PostAppsByAppIdDesktopErrors]
+
+export type PostAppsByAppIdDesktopResponses = {
+  200: DesktopSendResponse
+}
+
+export type PostAppsByAppIdDesktopResponse =
+  PostAppsByAppIdDesktopResponses[keyof PostAppsByAppIdDesktopResponses]
 
 export type GetAppsByAppIdDifyBuilderAvailabilityData = {
   body?: never

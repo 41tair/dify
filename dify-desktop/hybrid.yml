@@ -1,0 +1,193 @@
+kind: app
+version: 0.7.0
+app:
+  name: Desktop · 端到端联调
+  mode: workflow
+  description: 本机读取 input.txt，Dify 调用 Maths、DeepSeek 和 Sandbox，在本地生成 output.md。
+  icon: 📄
+  icon_background: '#E0EAFF'
+  use_icon_as_answer_icon: false
+dependencies: []
+workflow:
+  environment_variables: []
+  conversation_variables: []
+  features: {}
+  graph:
+    viewport: { x: 40, y: 100, zoom: 0.8 }
+    nodes:
+      - id: '1001'
+        type: custom
+        position: { x: 0, y: 100 }
+        sourcePosition: right
+        targetPosition: left
+        data:
+          title: 开始
+          type: start
+          variables:
+            - {
+                variable: heading,
+                label: 标题,
+                type: text-input,
+                required: true,
+                max_length: 120,
+                default: 我的文档,
+              }
+            - {
+                variable: expression,
+                label: 算式,
+                type: text-input,
+                required: true,
+                max_length: 50,
+                default: 6*7,
+              }
+      - id: '1002'
+        type: custom
+        position: { x: 312, y: 100 }
+        sourcePosition: right
+        targetPosition: left
+        data:
+          title: 读取原文
+          type: local-file
+          operation: read
+          path: input.txt
+          mock_content: Studio 预览编号是 DEMO001。
+          variables: []
+      - id: '1006'
+        type: custom
+        position: { x: 624, y: 100 }
+        sourcePosition: right
+        targetPosition: left
+        data:
+          type: tool
+          title: 计算算式 · Maths
+          provider_id: langgenius/maths/maths
+          provider_name: langgenius/maths/maths
+          provider_type: builtin
+          tool_name: eval_expression
+          tool_label: Evaluate Math Expression
+          tool_description: Evaluate a math expression
+          tool_configurations: {}
+          tool_node_version: '2'
+          tool_parameters: { expression: { type: mixed, value: '{{#1001.expression#}}' } }
+          params: { expression: '' }
+          is_team_authorization: true
+      - id: '1007'
+        type: custom
+        position: { x: 936, y: 100 }
+        sourcePosition: right
+        targetPosition: left
+        data:
+          type: llm
+          reasoning_format: separated
+          title: 提取编号 · DeepSeek
+          model:
+            {
+              provider: langgenius/deepseek/deepseek,
+              name: deepseek-v4-flash,
+              mode: chat,
+              completion_params: {},
+            }
+          prompt_template:
+            - id: a90227c0-1415-4c51-8571-f664fedbd5ae
+              role: user
+              text: |-
+                只输出以下文本中的编号，保留大小写，不要解释或添加标点。
+                {{#1002.output#}}
+          context: { enabled: false, variable_selector: [] }
+          vision: { enabled: false }
+      - id: '1003'
+        type: custom
+        position: { x: 1248, y: 100 }
+        sourcePosition: right
+        targetPosition: left
+        data:
+          type: code
+          title: 整理结果 · Sandbox
+          code_language: python3
+          code: |
+            def main(heading: str, serial: str, calculation: str) -> dict:
+                return {"result": f"# {heading}\n\n编号：{serial.strip()}\n\n{calculation.strip()}"}
+          outputs: { result: { type: string, children: null } }
+          variables:
+            - { variable: heading, value_selector: ['1001', heading] }
+            - { variable: serial, value_selector: ['1007', text] }
+            - { variable: calculation, value_selector: ['1006', text] }
+      - id: '1004'
+        type: custom
+        position: { x: 1560, y: 100 }
+        sourcePosition: right
+        targetPosition: left
+        data:
+          title: 保存 Markdown
+          type: local-file
+          operation: write
+          path: output.md
+          mock_content: ''
+          variables:
+            - { variable: content, value_selector: ['1003', result] }
+      - id: '1005'
+        type: custom
+        position: { x: 1872, y: 100 }
+        sourcePosition: right
+        targetPosition: left
+        data:
+          title: 输出
+          type: end
+          outputs:
+            - { variable: content, value_selector: ['1003', result], value_type: string }
+            - { variable: file, value_selector: ['1004', output], value_type: string }
+    edges:
+      - {
+          id: e0,
+          type: custom,
+          source: '1001',
+          target: '1002',
+          sourceHandle: source,
+          targetHandle: target,
+          data: { sourceType: start, targetType: local-file },
+        }
+      - {
+          id: e1,
+          type: custom,
+          source: '1002',
+          target: '1006',
+          sourceHandle: source,
+          targetHandle: target,
+          data: { sourceType: local-file, targetType: tool },
+        }
+      - {
+          id: e2,
+          type: custom,
+          source: '1006',
+          target: '1007',
+          sourceHandle: source,
+          targetHandle: target,
+          data: { sourceType: tool, targetType: llm },
+        }
+      - {
+          id: e3,
+          type: custom,
+          source: '1007',
+          target: '1003',
+          sourceHandle: source,
+          targetHandle: target,
+          data: { sourceType: llm, targetType: code },
+        }
+      - {
+          id: e4,
+          type: custom,
+          source: '1003',
+          target: '1004',
+          sourceHandle: source,
+          targetHandle: target,
+          data: { sourceType: code, targetType: local-file },
+        }
+      - {
+          id: e5,
+          type: custom,
+          source: '1004',
+          target: '1005',
+          sourceHandle: source,
+          targetHandle: target,
+          data: { sourceType: local-file, targetType: end },
+        }

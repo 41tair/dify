@@ -44,6 +44,7 @@ import IterationDefault from '@/app/components/workflow/nodes/iteration/default'
 import KnowledgeRetrievalV2Default from '@/app/components/workflow/nodes/knowledge-retrieval-v2/default'
 import KnowledgeRetrievalDefault from '@/app/components/workflow/nodes/knowledge-retrieval/default'
 import LLMDefault from '@/app/components/workflow/nodes/llm/default'
+import LocalFileDefault from '@/app/components/workflow/nodes/local-file/default'
 import LoopDefault from '@/app/components/workflow/nodes/loop/default'
 import ParameterExtractorDefault from '@/app/components/workflow/nodes/parameter-extractor/default'
 import QuestionClassifyDefault from '@/app/components/workflow/nodes/question-classifier/default'
@@ -177,6 +178,7 @@ const checkValidFns: Partial<Record<BlockEnum, SingleRunNodeValidator>> = {
   [BlockEnum.KnowledgeRetrievalV2]: createNodeValidator(KnowledgeRetrievalV2Default.checkValid),
   [BlockEnum.IfElse]: createNodeValidator(IfElseDefault.checkValid),
   [BlockEnum.Code]: createNodeValidator(CodeDefault.checkValid),
+  [BlockEnum.LocalFile]: createNodeValidator(LocalFileDefault.checkValid),
   [BlockEnum.TemplateTransform]: createNodeValidator(TemplateTransformDefault.checkValid),
   [BlockEnum.QuestionClassifier]: createNodeValidator(QuestionClassifyDefault.checkValid),
   [BlockEnum.HttpRequest]: createNodeValidator(HTTPDefault.checkValid),

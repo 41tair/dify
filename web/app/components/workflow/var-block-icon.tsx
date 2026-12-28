@@ -13,6 +13,7 @@ const DEFAULT_ICON_CLASS_MAP: Record<BlockEnum, string | null> = {
   [BlockEnum.KnowledgeRetrieval]: 'i-custom-vender-workflow-knowledge-retrieval',
   [BlockEnum.KnowledgeRetrievalV2]: 'i-custom-vender-workflow-knowledge-retrieval',
   [BlockEnum.QuestionClassifier]: 'i-custom-vender-workflow-question-classifier',
+  [BlockEnum.LocalFile]: 'i-ri-file-text-line',
   [BlockEnum.TemplateTransform]: 'i-custom-vender-workflow-templating-transform',
   [BlockEnum.VariableAssigner]: 'i-custom-vender-workflow-variable-x',
   [BlockEnum.VariableAggregator]: 'i-custom-vender-workflow-variable-x',

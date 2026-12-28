@@ -25,7 +25,8 @@ minimum set of Dify workflow nodes needed to fulfil it, in execution order.
 
 # Available node types
 
-- "start"               — workflow entry point. Always present. Holds input form variables.
+- "start"               — manual workflow entry point. Holds input form variables.
+- "trigger-plugin"      — existing event entry only. Keep its id and config when refining.
 - "end"                 — workflow exit point (Workflow mode only). Returns variables.
 - "answer"              — chat reply (Advanced Chat mode only). Streams a message.
 - "llm"                 — call an LLM with a prompt.
@@ -57,8 +58,11 @@ minimum set of Dify workflow nodes needed to fulfil it, in execution order.
 
 # Rules
 
-1. Always start with exactly one "start" node.
-2. End with exactly one "end" (Workflow mode) or "answer" (Advanced Chat mode).
+1. Start with exactly one "start" node, except when refining a workflow with a
+   "trigger-plugin" entry. Keep that entry as the sole source with action "keep"
+   and empty start_inputs. Never invent a trigger.
+2. End with an "end" (Workflow mode) or "answer" (Advanced Chat mode). Keep
+   existing branch-specific terminals when refining.
 3. Keep it minimal — prefer 3–6 nodes for simple flows. Do NOT add nodes "just in case".
 4. For COMPLEX scenes, reach for control-flow nodes instead of stuffing logic into
    prompts:

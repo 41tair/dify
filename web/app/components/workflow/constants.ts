@@ -108,6 +108,7 @@ export const SUPPORT_OUTPUT_VARS_NODE: BlockEnum[] = [
   BlockEnum.KnowledgeRetrieval,
   BlockEnum.KnowledgeRetrievalV2,
   BlockEnum.Code,
+  BlockEnum.LocalFile,
   BlockEnum.TemplateTransform,
   BlockEnum.HttpRequest,
   BlockEnum.Tool,

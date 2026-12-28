@@ -8,7 +8,6 @@ import type {
 } from '@dify/contracts/api/console/workflow-generate/types.gen'
 import type { AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
-import type { SelectorParam, TFunction } from 'i18next'
 import type { GeneratedGraph } from './types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { CompletionParams, ModelModeType } from '@/types/app'
@@ -51,6 +50,8 @@ import {
   WorkflowApplyHashCollisionError,
   WorkflowApplyOrphanError,
 } from './apply'
+import { environmentNames } from './environment'
+import { workflowGeneratorErrorSelectors } from './error-message'
 import ExamplePrompts from './example-prompts'
 import GenerationPlan from './generation-plan'
 import { diffGraphs } from './graph-diff'
@@ -66,42 +67,6 @@ import useGenGraph from './use-gen-graph'
 // keeping the limit client-side turns an opaque 400 into a visible input stop.
 const MAX_INSTRUCTION_LENGTH = 10_000
 const WORKFLOW_GENERATOR_SUBMIT_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
-
-// A single structured generation error. Mirrors the backend ``errors[]`` entry
-// (stable ``code`` + human ``detail`` + optional ``node_id``) so the error panel
-// can localise the message and point at the offending node.
-
-type WorkflowGeneratorErrorCode = WorkflowGenerateErrorResponse['code']
-
-const workflowGeneratorErrorSelectors: Record<
-  WorkflowGeneratorErrorCode,
-  SelectorParam<'workflowGenerator'>
-> = {
-  DANGLING_EDGE: ($) => $['workflowGenerator.errors.DANGLING_EDGE'],
-  DUPLICATE_NODE_ID: ($) => $['workflowGenerator.errors.DUPLICATE_NODE_ID'],
-  EMPTY_INSTRUCTION: ($) => $['workflowGenerator.errors.EMPTY_INSTRUCTION'],
-  EMPTY_PLAN: ($) => $['workflowGenerator.errors.EMPTY_PLAN'],
-  GRAPH_CYCLE: ($) => $['workflowGenerator.errors.GRAPH_CYCLE'],
-  INSTRUCTION_TOO_LONG: ($) => $['workflowGenerator.errors.INSTRUCTION_TOO_LONG'],
-  INVALID_BRANCH_HANDLE: ($) => $['workflowGenerator.errors.INVALID_SCHEMA'],
-  INVALID_CONTAINER: ($) => $['workflowGenerator.errors.INVALID_CONTAINER'],
-  INVALID_HTTP_BODY: ($) => $['workflowGenerator.errors.INVALID_SCHEMA'],
-  INVALID_JSON: ($) => $['workflowGenerator.errors.INVALID_JSON'],
-  INVALID_SCHEMA: ($) => $['workflowGenerator.errors.INVALID_SCHEMA'],
-  MISSING_START: ($) => $['workflowGenerator.errors.MISSING_START'],
-  MISSING_TERMINAL: ($) => $['workflowGenerator.errors.MISSING_TERMINAL'],
-  MODEL_ERROR: ($) => $['workflowGenerator.errors.MODEL_ERROR'],
-  UNKNOWN_NODE_REFERENCE: ($) => $['workflowGenerator.errors.UNKNOWN_NODE_REFERENCE'],
-  UNKNOWN_TOOL: ($) => $['workflowGenerator.errors.UNKNOWN_TOOL'],
-  UNRESOLVED_REFERENCE: ($) => $['workflowGenerator.errors.UNRESOLVED_REFERENCE'],
-}
-
-function getWorkflowGeneratorErrorMessage(
-  error: WorkflowGenerateErrorResponse,
-  t: TFunction<['workflowGenerator']>,
-) {
-  return t(workflowGeneratorErrorSelectors[error.code])
-}
 
 const renderPlaceholder = (label: string) => (
   <div className="flex min-h-0 w-full grow flex-col items-center justify-center space-y-3 px-8 md:w-0">
@@ -225,6 +190,7 @@ function WorkflowGeneratorModal() {
   const [genError, setGenError] = useState<WorkflowGenerateErrorResponse[] | null>(null)
   // Refine base graph captured at Generate time, diffed against the result so
   // the user can see what "apply" changes before overwriting their draft.
+  const [environment, setEnvironment] = useState<string[]>([])
   const [refineBaseGraph, setRefineBaseGraph] = useState<WorkflowGraph | null>(null)
 
   const storageKey = `${mode}-${currentAppId ?? 'new'}`
@@ -354,11 +320,13 @@ function WorkflowGeneratorModal() {
     // fetch failure (no draft yet) degrades to from-scratch generation, but we
     // warn since the user explicitly asked to refine.
     let currentGraph: WorkflowGraph | undefined
+    let names: string[] = []
     if (isRefine && currentAppId) {
       try {
         const draft = await consoleClient.apps.byAppId.workflows.draft.get({
           params: { app_id: currentAppId },
         })
+        names = draft.environment_variables?.map((item) => item.name) ?? []
         // Validate the generator's graph requirements without stripping editor metadata.
         if (zWorkflowGraph.safeParse(draft.graph).success) {
           const graph = draft.graph as WorkflowGraph
@@ -372,6 +340,7 @@ function WorkflowGeneratorModal() {
           t(($) => $['workflowGenerator.refineDraftUnavailable'], { ns: 'workflowGenerator' }),
         )
     }
+    setEnvironment(names)
     setRefineBaseGraph(currentGraph ?? null)
 
     const body: WorkflowGeneratePayload = {
@@ -537,13 +506,19 @@ function WorkflowGeneratorModal() {
     if (!isRefine || !refineBaseGraph || !current?.graph?.nodes?.length) return null
     return diffGraphs(refineBaseGraph, current.graph)
   }, [isRefine, refineBaseGraph, current])
+  const missingEnvironment = useMemo(() => {
+    if (!isRefine || !current?.graph) return []
+    return environmentNames(current.graph).filter((name) => !environment.includes(name))
+  }, [isRefine, current, environment])
   const hasRefineChanges =
     !!refineDiff &&
     (refineDiff.added.length > 0 || refineDiff.removed.length > 0 || refineDiff.changed.length > 0)
 
   // Derived view of the last structured error for the actionable error panel.
   const firstGenError = genError?.[0]
-  const genErrorMessage = firstGenError ? getWorkflowGeneratorErrorMessage(firstGenError, t) : ''
+  const genErrorMessage = firstGenError
+    ? t(workflowGeneratorErrorSelectors[firstGenError.code])
+    : ''
   const genErrorHasUnknownTool = !!genError?.some((e) => e.code === 'UNKNOWN_TOOL')
 
   return (
@@ -733,7 +708,7 @@ function WorkflowGeneratorModal() {
                       size="sm"
                       variant="primary"
                       onClick={() => setIsShowConfirmOverwrite(true)}
-                      disabled={isApplying}
+                      disabled={isApplying || !!missingEnvironment.length}
                     >
                       {t(($) => $['workflowGenerator.studioApply'], { ns: 'workflowGenerator' })}
                     </Button>
@@ -744,7 +719,7 @@ function WorkflowGeneratorModal() {
                       size="sm"
                       variant="primary"
                       onClick={handleApplyToNew}
-                      disabled={isApplying}
+                      disabled={isApplying || !!missingEnvironment.length}
                     >
                       {t(($) => $['workflowGenerator.applyToNew'], { ns: 'workflowGenerator' })}
                     </Button>
@@ -768,6 +743,16 @@ function WorkflowGeneratorModal() {
                     removed: refineDiff.removed.length,
                     changed: refineDiff.changed.length,
                   })}
+                </div>
+              )}
+              {!!missingEnvironment.length && (
+                <div
+                  role="alert"
+                  className="mt-2 system-sm-regular wrap-anywhere text-text-destructive"
+                >
+                  {t(($) => $['env.envPanelTitle'], { ns: 'workflow' })} ·{' '}
+                  {t(($) => $['common.configureRequired'], { ns: 'workflow' })} ·{' '}
+                  {missingEnvironment.join(', ')}
                 </div>
               )}
               {current.message && (

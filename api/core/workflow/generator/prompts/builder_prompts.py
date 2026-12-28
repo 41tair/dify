@@ -258,6 +258,10 @@ _NODE_SNIPPETS: dict[str, str] = {
     variables must still set ``"variables": []``, never omit the field.""",
     "http-request": """\
 - http-request  (escape hatch — only if no installed tool fits):
+    For a JSON body use exactly ONE text item containing the complete JSON
+    template in its value. Never split JSON fields into separate body items.
+    Never invent credentials or put secret values in a request. In an existing workflow,
+    use {{#env.VARIABLE_NAME#}} for credentials configured separately in Studio.
     {"variables": [], "method": "get", "url": "https://example.com",
      "authorization": {"type": "no-auth", "config": null},
      "headers": "", "params": "",

@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useTranslation } from 'react-i18next'
 import SuggestedAction from '../suggested-action'
 import WorkflowToolAction from '../workflow-tool-action'
+import { DesktopAction } from './desktop-action'
 
 type PublisherActionsSectionProps = Pick<
   AppPublisherProps,
@@ -151,6 +152,9 @@ export function PublisherActionsSection({
           </div>
           <div aria-hidden className="m-1 h-px bg-divider-subtle" />
         </>
+      )}
+      {appDetail?.mode === 'workflow' && !hasTriggerNode && (
+        <DesktopAction appId={appId} disabled={!hasPublishedVersion || isPublishing} />
       )}
       {showOpenWebApp && (
         <Tooltip disabled={!disabledFunctionTooltip}>

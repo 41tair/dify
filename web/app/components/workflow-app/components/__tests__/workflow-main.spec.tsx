@@ -19,6 +19,7 @@ import { collaborationManager } from '@/app/components/workflow/collaboration/co
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
+import { begin, mark, save } from '@/features/workflow-fragments/trace'
 import { consoleQuery } from '@/service/console'
 import { convertToTriggerWithProvider, normalizeTriggerProvider } from '@/service/trigger-queries'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -195,12 +196,14 @@ afterEach(async () => {
 const WorkflowEventProvider = EventEmitterContext.Provider
 
 async function renderMain({
+  generated = false,
   collaboration = true,
   permission_keys,
   nodes = initialNodes,
   initialStoreState,
   triggers = [],
 }: {
+  generated?: boolean
   collaboration?: boolean
   permission_keys?: AppDetailWithSite['permission_keys']
   nodes?: Node[]
@@ -208,6 +211,12 @@ async function renderMain({
   triggers?: ReturnType<typeof createTriggerProviderResponseFixture>[]
 } = {}) {
   const { queryClient } = createConsoleQueryWrapper({
+    ...(generated
+      ? {
+          currentWorkspace: { id: 'workspace-generated' },
+          accountProfile: { id: 'author-generated' },
+        }
+      : {}),
     systemFeatures: { enable_marketplace: false },
   })
   seedAppDslVersion(queryClient)
@@ -1137,4 +1146,26 @@ it('imports a DSL file and replaces the graph through the real update event', as
   expect(api.importDSL).toHaveBeenCalledExactlyOnceWith({
     body: { mode: 'yaml-content', yaml_content: yaml, app_id: 'app-1' },
   })
+})
+
+it('keeps the generated conversation beside the native editor and routes its preview to results', async () => {
+  const user = userEvent.setup()
+  save(
+    'workspace-generated:author-generated',
+    mark({ ...begin('Create a weekly report'), appId: 'app-1' }, 'load'),
+  )
+  const { store: workflowStore } = await renderMain({ generated: true, collaboration: false })
+  expect(await screen.findByText('Create a weekly report')).toBeVisible()
+  await user.click(screen.getByRole('tab', { name: /modes.workflow$/ }))
+  expect(screen.getByRole('button', { name: 'workflow.env.envPanelTitle' })).toBeInTheDocument()
+  act(() => workflowStore.getState().setShowDebugAndPreviewPanel(true))
+  expect(screen.getByRole('tab', { name: /Generator.results$/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  const panel = screen.getByRole('tabpanel')
+  expect(await within(panel).findByText(/Test Run/)).toBeInTheDocument()
+  await user.click(screen.getByRole('tab', { name: /Generator.flow$/ }))
+  expect(screen.getByText('Create a weekly report')).toBeVisible()
+  expect(workflowStore.getState().showDebugAndPreviewPanel).toBe(true)
 })

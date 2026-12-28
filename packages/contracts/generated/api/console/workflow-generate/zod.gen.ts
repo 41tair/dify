@@ -67,6 +67,13 @@ export const zProviderQuotaExceededError = zErrorResponse.and(
 )
 
 /**
+ * FragmentWorkflowPayload
+ */
+export const zFragmentWorkflowPayload = z.object({
+  instruction: z.string().min(1).max(10000).regex(/\S/),
+})
+
+/**
  * WorkflowInstructionImprovePayload
  *
  * Payload for the workflow-generator instruction-improvement endpoint.
@@ -293,6 +300,25 @@ export const zWorkflowGenerateResponse = z.object({
 })
 
 /**
+ * FragmentWorkflowEventResponse
+ *
+ * Each progress frame updates one span. Only the final frame can contain a graph.
+ */
+export const zFragmentWorkflowEventResponse = z.object({
+  app_name: z.string().optional().default(''),
+  detail: z.record(z.string(), z.unknown()),
+  duration_ms: z.number().nullable(),
+  error: z.string(),
+  event: z.enum(['plan', 'result']),
+  graph: zWorkflowGraph.nullish(),
+  options: z.array(z.string()).optional(),
+  question: z.string().optional().default(''),
+  stage: z.string(),
+  start_ms: z.number(),
+  task: z.string(),
+})
+
+/**
  * WorkflowGenerateResultEventResponse
  */
 export const zWorkflowGenerateResultEventResponse = z.object({
@@ -322,6 +348,13 @@ export const zPostWorkflowGenerateBody = zWorkflowGeneratePayload
  * Workflow graph generated successfully
  */
 export const zPostWorkflowGenerateResponse = zWorkflowGenerateResponse
+
+export const zPostWorkflowGenerateFragmentsBody = zFragmentWorkflowPayload
+
+/**
+ * Server-Sent Events
+ */
+export const zPostWorkflowGenerateFragmentsResponse = zFragmentWorkflowEventResponse
 
 export const zPostWorkflowGenerateImproveBody = zWorkflowInstructionImprovePayload
 

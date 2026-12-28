@@ -1,0 +1,122 @@
+kind: app
+version: 0.7.0
+app:
+  name: Desktop · 文本归档
+  mode: workflow
+  description: 读取 input.txt，添加用户输入的标题后保存到 output.md
+  icon: 📄
+  icon_background: '#E0EAFF'
+  use_icon_as_answer_icon: false
+dependencies: []
+workflow:
+  environment_variables: []
+  conversation_variables: []
+  features: {}
+  graph:
+    viewport: { x: 40, y: 100, zoom: 0.8 }
+    nodes:
+      - id: '1001'
+        type: custom
+        position: { x: 0, y: 100 }
+        sourcePosition: right
+        targetPosition: left
+        data:
+          title: 开始
+          type: start
+          variables:
+            - {
+                variable: heading,
+                label: 标题,
+                type: text-input,
+                required: true,
+                max_length: 120,
+                default: 我的文档,
+              }
+      - id: '1002'
+        type: custom
+        position: { x: 300, y: 100 }
+        sourcePosition: right
+        targetPosition: left
+        data:
+          title: 读取原文
+          type: local-file
+          operation: read
+          path: input.txt
+          mock_content: Studio 预览文本
+          variables: []
+      - id: '1003'
+        type: custom
+        position: { x: 600, y: 100 }
+        sourcePosition: right
+        targetPosition: left
+        data:
+          title: 添加标题
+          type: template-transform
+          template: |-
+            # {{ heading }}
+
+            {{ body }}
+          variables:
+            - { variable: heading, value_selector: ['1001', heading] }
+            - { variable: body, value_selector: ['1002', output] }
+      - id: '1004'
+        type: custom
+        position: { x: 900, y: 100 }
+        sourcePosition: right
+        targetPosition: left
+        data:
+          title: 保存 Markdown
+          type: local-file
+          operation: write
+          path: output.md
+          mock_content: ''
+          variables:
+            - { variable: content, value_selector: ['1003', output] }
+      - id: '1005'
+        type: custom
+        position: { x: 1200, y: 100 }
+        sourcePosition: right
+        targetPosition: left
+        data:
+          title: 输出
+          type: end
+          outputs:
+            - { variable: content, value_selector: ['1003', output], value_type: string }
+            - { variable: file, value_selector: ['1004', output], value_type: string }
+    edges:
+      - {
+          id: e1,
+          type: custom,
+          source: '1001',
+          target: '1002',
+          sourceHandle: source,
+          targetHandle: target,
+          data: { sourceType: start, targetType: local-file },
+        }
+      - {
+          id: e2,
+          type: custom,
+          source: '1002',
+          target: '1003',
+          sourceHandle: source,
+          targetHandle: target,
+          data: { sourceType: local-file, targetType: template-transform },
+        }
+      - {
+          id: e3,
+          type: custom,
+          source: '1003',
+          target: '1004',
+          sourceHandle: source,
+          targetHandle: target,
+          data: { sourceType: template-transform, targetType: local-file },
+        }
+      - {
+          id: e4,
+          type: custom,
+          source: '1004',
+          target: '1005',
+          sourceHandle: source,
+          targetHandle: target,
+          data: { sourceType: local-file, targetType: end },
+        }

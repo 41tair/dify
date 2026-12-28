@@ -17,6 +17,7 @@ import { isChatflowAtom } from './editor-resource/state'
 import AnswerDefault from './nodes/answer/default'
 import EndDefault from './nodes/end/default'
 import { getHumanInputCreationPolicy } from './nodes/human-input-v2/migration/policy'
+import LocalFileDefault from './nodes/local-file/default'
 import StartPlaceholderDefault from './nodes/start-placeholder/default'
 import StartDefault from './nodes/start/default'
 import TriggerPluginDefault from './nodes/trigger-plugin/default'
@@ -94,6 +95,7 @@ export const useWorkflowNodeCatalog = () => {
       ...(isChatflow
         ? [AnswerDefault]
         : [
+            LocalFileDefault,
             StartPlaceholderDefault,
             EndDefault,
             TriggerWebhookDefault,

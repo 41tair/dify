@@ -140,6 +140,7 @@ const namedPolicies: ConsolePolicies = {
   ruleCodeGenerate: { post: skip },
   ruleStructuredOutputGenerate: { post: skip },
   workflowGenerate: {
+    fragments: { post: skip },
     post: skip,
     improve: { post: skip },
     stream: { post: skip },

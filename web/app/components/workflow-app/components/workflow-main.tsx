@@ -43,6 +43,7 @@ import { DifyBuilderProvider } from '@/features/dify-builder/editor'
 import { DifyBuilderNodeDecoration } from '@/features/dify-builder/editor/node-decoration'
 import { useWorkflowDifyBuilderEnabled } from '@/features/dify-builder/editor/use-enabled'
 import { useDifyBuilderViewportInteraction } from '@/features/dify-builder/editor/use-viewport-interaction'
+import { FragmentEditor } from '@/features/workflow-fragments/editor'
 import { consoleQuery } from '@/service/console'
 import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getAppACLCapabilities } from '@/utils/permission'
@@ -655,21 +656,28 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
               className="relative size-full min-h-0 flex-1"
               inert={isCollaborationGraphLoading}
             >
-              <Workflow
-                nodes={nodes}
-                edges={edges}
-                viewport={viewport}
-                onExportDSL={appACLCapabilities.canImportExportDSL ? handleExportDSL : undefined}
-                onImportDSL={appACLCapabilities.canImportExportDSL ? handleImportDSL : undefined}
-                onWorkflowDataUpdate={handleWorkflowDataUpdate}
-                isCollaborationEnabled={isCollaborationEnabled}
-                cursors={filteredCursors}
-                myUserId={myUserId}
-                onlineUsers={onlineUsers}
-                sidePanel={<WorkflowPanel />}
+              <FragmentEditor
+                key={currentWorkspaceId + currentUserId + appId}
+                scope={`${currentWorkspaceId}:${currentUserId}`}
+                appId={appId}
+                ready={!isCollaborationGraphLoading}
               >
-                <WorkflowChildren />
-              </Workflow>
+                <Workflow
+                  nodes={nodes}
+                  edges={edges}
+                  viewport={viewport}
+                  onExportDSL={appACLCapabilities.canImportExportDSL ? handleExportDSL : undefined}
+                  onImportDSL={appACLCapabilities.canImportExportDSL ? handleImportDSL : undefined}
+                  onWorkflowDataUpdate={handleWorkflowDataUpdate}
+                  isCollaborationEnabled={isCollaborationEnabled}
+                  cursors={filteredCursors}
+                  myUserId={myUserId}
+                  onlineUsers={onlineUsers}
+                  sidePanel={<WorkflowPanel />}
+                >
+                  <WorkflowChildren />
+                </Workflow>
+              </FragmentEditor>
             </div>
             {appACLCapabilities.canImportExportDSL && (
               <WorkflowDslDialogs

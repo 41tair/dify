@@ -34,6 +34,7 @@ const ParameterExtractorPanel = lazyPanel(() => import('./parameter-extractor/pa
 const QuestionClassifierPanel = lazyPanel(() => import('./question-classifier/panel'))
 const StartPlaceholderPanel = lazyPanel(() => import('./start-placeholder/panel'))
 const StartPanel = lazyPanel(() => import('./start/panel'))
+const LocalFilePanel = lazyPanel(() => import('./local-file/panel'))
 const TemplateTransformPanel = lazyPanel(() => import('./template-transform/panel'))
 const ToolPanel = lazyPanel(() => import('./tool/panel'))
 const TriggerPluginPanel = lazyPanel(() => import('./trigger-plugin/panel'))
@@ -70,6 +71,7 @@ export const PanelComponentMap = {
   [BlockEnum.QuestionClassifier]: QuestionClassifierPanel,
   [BlockEnum.IfElse]: IfElsePanel,
   [BlockEnum.Code]: CodePanel,
+  [BlockEnum.LocalFile]: LocalFilePanel,
   [BlockEnum.TemplateTransform]: TemplateTransformPanel,
   [BlockEnum.HttpRequest]: HttpPanel,
   [BlockEnum.Tool]: ToolPanel,

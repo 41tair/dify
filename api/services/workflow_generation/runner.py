@@ -38,6 +38,7 @@ from jinja2 import TemplateSyntaxError
 from jinja2.sandbox import SandboxedEnvironment
 
 from configs import dify_config
+from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
 from core.workflow.generator.prompts.node_builder_prompts import (
     NODE_BUILDER_USER_PROMPT,
     format_mode_section,
@@ -906,7 +907,16 @@ class WorkflowGenerator:
         # wrong, container topology is broken, a tool was hallucinated, or a
         # variable reference points at a node that won't expose it. We still
         # return the partial graph so the caller can debug or salvage it.
-        structural_errors = cls._validate_structure(graph=graph, mode=resolved_mode, installed_tools=installed_tools)
+        structural_errors = cls._validate_structure(
+            graph=graph,
+            mode=resolved_mode,
+            installed_tools=installed_tools,
+            allow_plugin_entry=any(
+                (node.get("data") or {}).get("type") == TRIGGER_PLUGIN_NODE_TYPE
+                for node in (current_graph or {}).get("nodes") or []
+            ),
+            allow_environment_refs=bool(current_graph),
+        )
         if structural_errors:
             logger.warning("Workflow generator: structural validation failed: %s", structural_errors)
             yield "result", cast(dict[str, Any], _result_with_errors(result, structural_errors))
@@ -1301,18 +1311,45 @@ class WorkflowGenerator:
             stage="Planner",
             **owner_kwargs,
         )
+        trigger_ids = {
+            node["id"]
+            for node in (current_graph or {}).get("nodes") or []
+            if (node.get("data") or {}).get("type") == TRIGGER_PLUGIN_NODE_TYPE
+        }
+
+        def validate_plan(candidate: dict[str, Any]) -> PlannerResultDict:
+            plan = cls._validate_planner_schema(candidate)
+            if trigger_ids and mode != "advanced-chat":
+                entries = [
+                    node
+                    for node in plan["nodes"]
+                    if node["node_type"] in (BuiltinNodeTypes.START, TRIGGER_PLUGIN_NODE_TYPE)
+                ]
+                if (
+                    len(entries) != 1
+                    or entries[0]["node_type"] != TRIGGER_PLUGIN_NODE_TYPE
+                    or entries[0].get("id") not in trigger_ids
+                ):
+                    raise _StageSchemaError("Planner", "Keep the existing trigger-plugin entry without adding Start.")
+                # Trigger subscriptions belong to the current workflow and cannot be rebuilt by a model.
+                entries[0]["action"] = "keep"
+            return plan
+
         try:
-            return cls._validate_planner_schema(parsed)
+            return validate_plan(parsed)
         except _StageSchemaError:
             logger.info("Workflow generator: planner schema invalid; retrying once")
+        retry_hint = _PLANNER_SCHEMA_RETRY_HINT
+        if trigger_ids:
+            retry_hint += " Retain the existing trigger-plugin id with action keep. Do not add a Start node."
         parsed = cls._invoke_and_parse_json(
             model_instance=model_instance,
-            messages=[*messages, UserPromptMessage(content=_PLANNER_SCHEMA_RETRY_HINT)],
+            messages=[*messages, UserPromptMessage(content=retry_hint)],
             model_parameters=clamped_parameters,
             stage="Planner",
             **owner_kwargs,
         )
-        return cls._validate_planner_schema(parsed)
+        return validate_plan(parsed)
 
     @staticmethod
     def _validate_planner_schema(parsed: dict[str, Any]) -> PlannerResultDict:
@@ -1576,6 +1613,13 @@ class WorkflowGenerator:
                     stage,
                     "'config.data' is a canvas wrapper; put the node's configuration fields directly in 'config'.",
                 )
+            if node_type == BuiltinNodeTypes.HTTP_REQUEST:
+                data = {**parsed["config"], "type": node_type}
+                if graph_normalizers.http_request_body_errors([{"id": node_id, "data": data}]):
+                    raise _StageSchemaError(
+                        stage,
+                        "Use exactly one body.data item for json, raw-text or binary. Put the entire payload in it.",
+                    )
             if node_type == BuiltinNodeTypes.TEMPLATE_TRANSFORM:
                 template = parsed["config"].get("template")
                 if not isinstance(template, str):
@@ -1727,10 +1771,9 @@ class WorkflowGenerator:
     ) -> GraphDict:
         """Expand compact node configs and planner topology into graph JSON.
 
-        ``existing_edges`` (refine only) preserves wiring the planner cannot
-        express: the synthetic ``<container>start`` entry edge keeps its
-        existing target instead of being re-pointed at whichever child the
-        planner happened to list first.
+        In refine mode, recover omitted branch handles from retained edges.
+        Synthetic container entry edges keep their existing target regardless
+        of the order in which the planner listed children.
         """
         label_to_id = {
             str(node.get("label")): str(node.get("id")) for node in plan_nodes if node.get("label") and node.get("id")
@@ -1827,6 +1870,15 @@ class WorkflowGenerator:
                     }
                 )
 
+        # A planner may list ELSE before IF and omit their handles. Recover
+        # unambiguous retained routes by endpoints before positional repair.
+        kept = {node["id"] for node in plan_nodes if node.get("action") == "keep" and node.get("id") in existing_by_id}
+        routes: dict[tuple[str, str], set[str]] = {}
+        for original in existing_edges or []:
+            if original.get("source") in kept:
+                pair = (original["source"], original["target"])
+                routes.setdefault(pair, set()).add(original.get("sourceHandle") or "source")
+
         edges: list[dict[str, Any]] = []
         for planned_edge in plan_edges:
             edge: dict[str, Any] = {
@@ -1834,6 +1886,9 @@ class WorkflowGenerator:
                 "target": str(planned_edge.get("target") or ""),
             }
             source_handle = planned_edge.get("source_handle") or planned_edge.get("sourceHandle")
+            previous = routes.get((edge["source"], edge["target"]))
+            if (not source_handle or source_handle == "source") and previous and len(previous) == 1:
+                source_handle = next(iter(previous))
             target_handle = planned_edge.get("target_handle") or planned_edge.get("targetHandle")
             if source_handle:
                 edge["sourceHandle"] = str(source_handle)
@@ -2521,6 +2576,14 @@ class WorkflowGenerator:
         data = node.get("data") or {}
         node_type = data.get("type")
         root, _, tail = var.partition(".")
+        if node_type == TRIGGER_PLUGIN_NODE_TYPE:
+            return root in ((data.get("output_schema") or {}).get("properties") or {})
+        if (
+            node_type == BuiltinNodeTypes.HUMAN_INPUT
+            and data.get("version") == "2"
+            and root in ("__action_id", "__action_value", "__rendered_content")
+        ):
+            return not tail
         if node_type == BuiltinNodeTypes.START:
             declared = next(
                 (v for v in (data.get("variables") or []) if isinstance(v, dict) and v.get("variable") == root),
@@ -3279,12 +3342,14 @@ class WorkflowGenerator:
         graph: GraphDict,
         mode: WorkflowGenerationMode,
         installed_tools: set[tuple[str, str]] | None = None,
+        allow_plugin_entry: bool = False,
+        allow_environment_refs: bool = False,
     ) -> list[WorkflowGenerateErrorDict]:
         """
         Return a list of structured errors for every violation found.
 
         Catches:
-          * exactly-one ``start`` node + mode-aware terminal (``end`` for
+          * exactly one start (or a plugin trigger in opt-in workflow drafts) and a terminal (``end`` for
             workflow, ``answer`` for advanced-chat);
           * edges whose endpoints don't exist;
           * dangling ``parentId`` / ``start_node_id`` / ``iteration_id`` /
@@ -3331,7 +3396,10 @@ class WorkflowGenerator:
                 )
 
         types = [node.get("data", {}).get("type", "") for node in nodes]
-        starts = [t for t in types if t == BuiltinNodeTypes.START]
+        entry_types = {BuiltinNodeTypes.START}
+        if allow_plugin_entry and mode == "workflow":
+            entry_types.add(TRIGGER_PLUGIN_NODE_TYPE)
+        starts = [t for t in types if t in entry_types]
         if len(starts) != 1:
             errors.append(
                 _err(
@@ -3406,7 +3474,9 @@ class WorkflowGenerator:
         # doesn't declare the variable. Start-node refs are auto-fixed
         # earlier in postprocess, so anything that survives to here is
         # genuinely unresolvable.
-        errors.extend(cls._collect_unresolved_refs(nodes=nodes, mode=mode))
+        errors.extend(
+            cls._collect_unresolved_refs(nodes=nodes, mode=mode, allow_environment_refs=allow_environment_refs)
+        )
         errors.extend(
             _err(WorkflowGenerateErrorCode.INVALID_SCHEMA, problem.detail, node_id=problem.node_id)
             for problem in native_http_condition_problems(nodes)
@@ -3611,7 +3681,7 @@ class WorkflowGenerator:
 
     @classmethod
     def _collect_unresolved_refs(
-        cls, *, nodes: list[dict[str, Any]], mode: WorkflowGenerationMode
+        cls, *, nodes: list[dict[str, Any]], mode: WorkflowGenerationMode, allow_environment_refs: bool = False
     ) -> list[WorkflowGenerateErrorDict]:
         """
         Walk every variable reference and flag anything pointing at a node
@@ -3633,6 +3703,10 @@ class WorkflowGenerator:
         references.update(collect_native_api_selector_refs(nodes, placeholder_pattern=cls._VAR_REF_RE))
         for node_id, var in sorted(references):
             if mode == "advanced-chat" and node_id == "sys":
+                continue
+            # In Studio the draft's environment is separate from its graph.
+            # The editor checks these names before applying, without sending values to the model.
+            if allow_environment_refs and node_id == "env" and re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]{0,29}", var):
                 continue
             target = by_id.get(node_id)
             if target is None:

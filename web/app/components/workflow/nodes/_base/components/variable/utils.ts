@@ -444,6 +444,7 @@ const formatItem = (
       break
     }
 
+    case BlockEnum.LocalFile:
     case BlockEnum.TemplateTransform: {
       res.vars = TEMPLATE_TRANSFORM_OUTPUT_STRUCT
       break
@@ -1360,6 +1361,7 @@ export const getNodeUsedVars = (node: Node, { forExecution = false } = {}): Valu
       })
       break
     }
+    case BlockEnum.LocalFile:
     case BlockEnum.TemplateTransform: {
       res = (data as TemplateTransformNodeType).variables?.map((v) => {
         return v.value_selector
@@ -1610,6 +1612,7 @@ export const getNodeUsedVarPassToServerKey = (
       if (targetVar) res = targetVar.variable
       break
     }
+    case BlockEnum.LocalFile:
     case BlockEnum.TemplateTransform: {
       const targetVar = (data as TemplateTransformNodeType).variables?.find(
         (v) =>
@@ -1789,6 +1792,7 @@ export const updateNodeVars = (
         }
         break
       }
+      case BlockEnum.LocalFile:
       case BlockEnum.TemplateTransform: {
         const payload = data as TemplateTransformNodeType
         if (payload.variables) {

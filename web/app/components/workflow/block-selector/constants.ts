@@ -129,6 +129,11 @@ export const BLOCKS = [
   },
   {
     classification: BlockClassification.Transform,
+    type: BlockEnum.LocalFile,
+    title: 'Local File',
+  },
+  {
+    classification: BlockClassification.Transform,
     type: BlockEnum.TemplateTransform,
     title: 'Templating Transform',
   },

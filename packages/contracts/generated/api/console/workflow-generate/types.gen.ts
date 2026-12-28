@@ -57,6 +57,26 @@ export type ErrorResponse = {
   status: number
 }
 
+export type FragmentWorkflowPayload = {
+  instruction: string
+}
+
+export type FragmentWorkflowEventResponse = {
+  app_name?: string
+  detail: {
+    [key: string]: unknown
+  }
+  duration_ms: number | null
+  error: string
+  event: 'plan' | 'result'
+  graph?: WorkflowGraph | null
+  options?: Array<string>
+  question?: string
+  stage: string
+  start_ms: number
+  task: string
+}
+
 export type WorkflowInstructionImprovePayload = {
   instruction: string
   language?: string | null
@@ -213,6 +233,27 @@ export type PostWorkflowGenerateResponses = {
 
 export type PostWorkflowGenerateResponse =
   PostWorkflowGenerateResponses[keyof PostWorkflowGenerateResponses]
+
+export type PostWorkflowGenerateFragmentsData = {
+  body: FragmentWorkflowPayload
+  path?: never
+  query?: never
+  url: '/workflow-generate/fragments'
+}
+
+export type PostWorkflowGenerateFragmentsErrors = {
+  default: ErrorResponse
+}
+
+export type PostWorkflowGenerateFragmentsError =
+  PostWorkflowGenerateFragmentsErrors[keyof PostWorkflowGenerateFragmentsErrors]
+
+export type PostWorkflowGenerateFragmentsResponses = {
+  200: FragmentWorkflowEventResponse
+}
+
+export type PostWorkflowGenerateFragmentsResponse =
+  PostWorkflowGenerateFragmentsResponses[keyof PostWorkflowGenerateFragmentsResponses]
 
 export type PostWorkflowGenerateImproveData = {
   body: WorkflowInstructionImprovePayload

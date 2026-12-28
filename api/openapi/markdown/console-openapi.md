@@ -3963,6 +3963,44 @@ Create a copy of an existing application
 | 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /apps/{app_id}/desktop
+**Given Studio publish access, return online device labels and socket IDs**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Online desktops | **application/json**: [DesktopListResponse](#desktoplistresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /apps/{app_id}/desktop
+**Given Studio publish access and an online device, await a save acknowledgement**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [DesktopSendPayload](#desktopsendpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Desktop saved the app | **application/json**: [DesktopSendResponse](#desktopsendresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /apps/{app_id}/dify-builder/availability
 **Inspect model readiness for an admitted app editor when Builder is enabled**
 
@@ -16894,6 +16932,24 @@ Generate a Dify workflow graph from natural language
 | 400 | Invalid request parameters | **application/json**: [WorkflowGenerateRejectedResponse](#workflowgeneraterejectedresponse)<br>[CompletionRequestError](#completionrequesterror)<br>[ModelCurrentlyNotSupportError](#modelcurrentlynotsupporterror)<br>[ProviderNotInitializeError](#providernotinitializeerror)<br>[ProviderQuotaExceededError](#providerquotaexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [POST] /workflow-generate/fragments
+**Stream the admitted workspace's generation without mutating any app**
+
+Stream parallel workflow fragment generation and timing via SSE
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [FragmentWorkflowPayload](#fragmentworkflowpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Server-Sent Events | **text/event-stream**: [FragmentWorkflowEventResponse](#fragmentworkfloweventresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /workflow-generate/improve
 Expand a workflow-generator instruction with the details it leaves unstated
 
@@ -29393,6 +29449,31 @@ Enum representing the deployment edition of the platform.
 | ---- | ---- | ----------- | -------- |
 | DeploymentEdition | string, <br>**Available values:** "CLOUD", "COMMUNITY", "ENTERPRISE" | Enum representing the deployment edition of the platform. |  |
 
+#### DesktopListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| devices | [ [Device](#device) ] |  | Yes |
+
+#### DesktopSendPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| device_id | string |  | Yes |
+
+#### DesktopSendResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| sent | boolean |  | Yes |
+
+#### Device
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| name | string |  | Yes |
+
 #### DifyBuilderActionResponse
 
 | Name | Type | Description | Required |
@@ -32539,6 +32620,30 @@ Enum class for form type.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | FormType | string, <br>**Available values:** "radio", "secret-input", "select", "switch", "text-input" | Enum class for form type. |  |
+
+#### FragmentWorkflowEventResponse
+
+Each progress frame updates one span. Only the final frame can contain a graph.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_name | string |  | No |
+| detail | object |  | Yes |
+| duration_ms | number |  | Yes |
+| error | string |  | Yes |
+| event | string, <br>**Available values:** "plan", "result" | *Enum:* `"plan"`, `"result"` | Yes |
+| graph | [WorkflowGraph](#workflowgraph) |  | No |
+| options | [ string ] |  | No |
+| question | string |  | No |
+| stage | string |  | Yes |
+| start_ms | number |  | Yes |
+| task | string |  | Yes |
+
+#### FragmentWorkflowPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| instruction | string |  | Yes |
 
 #### GenerateSummaryPayload
 

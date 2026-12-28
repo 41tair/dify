@@ -57,6 +57,7 @@ const deriveAppName = (instruction: string): string => {
 }
 
 type ApplyToNewAppParams = {
+  onStage?: (stage: 'create' | 'draft' | 'rollback') => void
   mode: WorkflowGeneratorMode
   graph: GeneratedGraph
   instruction: string
@@ -84,6 +85,7 @@ export const applyToNewApp = async ({
   instruction,
   appName,
   icon,
+  onStage,
 }: ApplyToNewAppParams): Promise<{
   appId: string
   appMode: WorkflowAppMode
@@ -92,6 +94,7 @@ export const applyToNewApp = async ({
   const appMode = MODE_TO_APP_MODE[mode]
   const name = (appName ?? '').trim() || deriveAppName(instruction)
   const appIcon = (icon ?? '').trim() || '🤖'
+  onStage?.('create')
   const app = await consoleClient.apps.post({
     body: {
       name,
@@ -112,6 +115,7 @@ export const applyToNewApp = async ({
   // so the caller can route to /apps where the orphan is still recoverable
   // by hand.
   try {
+    onStage?.('draft')
     await consoleClient.apps.byAppId.workflows.draft.post({
       params: { app_id: app.id },
       body: {
@@ -122,6 +126,7 @@ export const applyToNewApp = async ({
     })
   } catch (syncErr) {
     try {
+      onStage?.('rollback')
       await consoleClient.apps.byAppId.delete({ params: { app_id: app.id } })
     } catch (deleteErr) {
       throw new WorkflowApplyOrphanError(app.id, deleteErr)

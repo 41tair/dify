@@ -38,6 +38,7 @@ export const BlockEnum = {
   QuestionClassifier: 'question-classifier',
   IfElse: 'if-else',
   Code: 'code',
+  LocalFile: 'local-file',
   TemplateTransform: 'template-transform',
   HttpRequest: 'http-request',
   VariableAssigner: 'variable-assigner',

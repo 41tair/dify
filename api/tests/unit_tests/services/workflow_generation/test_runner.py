@@ -813,6 +813,72 @@ class TestParallelNodeBuilder:
         assert start["data"]["variables"][0]["variable"] == "topic"
         assert current_graph["nodes"][0]["position"] == {"x": 10, "y": 10}
 
+    def test_refine_mail_trigger_preserves_routes_and_repairs_only_the_new_http_body(self) -> None:
+        """Inserting a knowledge-base write must not swap the send and skip paths."""
+        existing: list[dict[str, Any]] = [
+            {"id": "mail", "data": {"type": "trigger-plugin", "subscription_id": "retained"}},
+            {"id": "gate", "data": {"type": "if-else", "cases": [{"case_id": "true"}]}},
+            {"id": "skip", "data": {"type": "end", "outputs": []}},
+            {"id": "send", "data": {"type": "end", "outputs": []}},
+        ]
+        original = {
+            "nodes": existing,
+            "edges": [
+                {"source": "mail", "target": "gate"},
+                {"source": "gate", "target": "send", "sourceHandle": "true"},
+                {"source": "gate", "target": "skip", "sourceHandle": "false"},
+            ],
+        }
+        planner = {
+            "nodes": [
+                *[
+                    {"id": n["id"], "label": n["id"], "node_type": n["data"]["type"], "action": "keep"}
+                    for n in existing
+                ],
+                {"id": "write", "label": "Store", "node_type": "http-request", "action": "add"},
+            ],
+            "edges": [
+                {"source": "mail", "target": "write"},
+                {"source": "write", "target": "gate"},
+                {"source": "gate", "target": "skip"},
+                {"source": "gate", "target": "send", "source_handle": "source"},
+            ],
+        }
+        config = {
+            "url": "https://example.org/datasets/{{#env.DIFY_DATASET_ID#}}/document/create-by-text",
+            "headers": "Authorization: Bearer {{#env.DIFY_DATASET_API_KEY#}}",
+            "method": "post",
+            "body": {"type": "json", "data": [{"type": "text", "value": '{"name":"mail","text":"report"}'}]},
+        }
+        invalid = {**config, "body": {"type": "json", "data": [{"key": "name"}, {"key": "text"}]}}
+        model = _ParallelBuilderModel(
+            planner,
+            {"write": config},
+            responses_by_node={"write": [json.dumps({"config": body}) for body in (invalid, config)]},
+        )
+        result = WorkflowGenerator.generate_workflow_graph(
+            model_instance=model,
+            model_parameters={},
+            provider="openai",
+            model_name="gpt-4o",
+            model_mode="chat",
+            mode="workflow",
+            instruction="中间加一步，每个邮件都存到知识库里一份",
+            current_graph=original,
+        )
+        assert not result["errors"], result["errors"]
+        assert model.builder_calls == model.calls_for("write") == 2
+        assert "exactly one body.data item" in model.messages_by_node["write"][1][-1].content
+        graph = result["graph"]
+        assert graph["nodes"][0]["data"]["subscription_id"] == "retained"
+        assert {e["target"]: e["sourceHandle"] for e in graph["edges"] if e["source"] == "gate"} == {
+            "send": "true",
+            "skip": "false",
+        }
+        # New workflows still require Start and cannot assume an existing draft environment.
+        errors = WorkflowGenerator._validate_structure(graph=graph, mode="workflow")
+        assert {e["code"] for e in errors} == {"MISSING_START", "UNKNOWN_NODE_REFERENCE"}
+
     def test_human_input_outputs_and_action_handles_follow_main_contract(self):
         planner = {
             "title": "Approval Flow",

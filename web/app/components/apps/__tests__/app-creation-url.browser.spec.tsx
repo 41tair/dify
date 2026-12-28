@@ -12,6 +12,7 @@ import common from '@/i18n/locales/en-US/common.json'
 import difyBuilder from '@/i18n/locales/en-US/dify-builder.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
+import workflowGenerator from '@/i18n/locales/en-US/workflow-generator.json'
 import { consoleQuery } from '@/service/console'
 import { autoAvatarLibraryRoutes } from '@/test/auto-avatar'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
@@ -90,7 +91,17 @@ async function setup(
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { app: appMessages, billing, common, difyBuilder, navigation, time } },
+    resources: {
+      'en-US': {
+        app: appMessages,
+        billing,
+        common,
+        difyBuilder,
+        navigation,
+        time,
+        workflowGenerator,
+      },
+    },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
@@ -120,6 +131,23 @@ async function setup(
   }
   return { screen, goBack, queryClient, router }
 }
+
+it.each([false, true])(
+  'links to the dedicated workflow conversation from Create with Builder enabled = %s',
+  async (enabled) => {
+    const { screen } = await setup('/apps', { features: { dify_builder_enabled: enabled } })
+    await screen.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Generate Workflow', exact: true }))
+      .toHaveAttribute('href', '/apps/new-workflow')
+    await expect.element(screen.getByRole('log')).not.toBeInTheDocument()
+    await expect
+      .element(
+        screen.getByPlaceholder(workflowGenerator['workflowGenerator.instructionPlaceholder']),
+      )
+      .not.toBeInTheDocument()
+  },
+)
 
 it('returns to the list in one Back step after closing a dialog that Forward reopened', async () => {
   const { screen, goBack } = await setup('/apps?category=workflow')
@@ -306,7 +334,7 @@ it('keeps the Builder starter open on transient feature refetch errors and switc
   })
   const create = screen.getByRole('button', { name: 'Create', exact: true })
   await create.click()
-  await screen.getByRole('menuitem', { name: 'Workflow' }).click()
+  await screen.getByRole('menuitem', { name: 'Workflow', exact: true }).click()
   const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
   const textbox = starter.getByRole('textbox')
   await expect.element(textbox).toBeVisible()
@@ -347,7 +375,7 @@ it('opens the Chatflow starter from the Builder first empty state', async () => 
 it('uses the Builder prompt to name the app in its creation request', async () => {
   const { screen, router } = await setup('/apps', { features: { dify_builder_enabled: true } })
   await screen.getByRole('button', { name: 'Create', exact: true }).click()
-  await screen.getByRole('menuitem', { name: 'Workflow' }).click()
+  await screen.getByRole('menuitem', { name: 'Workflow', exact: true }).click()
   const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
   await starter.getByRole('textbox').fill('请帮我生成一个工单摘要。按优先级分组。')
   await starter.getByRole('button', { name: 'Send', exact: true }).click()
@@ -364,7 +392,7 @@ it('keeps the Builder starter open on Escape while its app is being created', as
   const created = createDeferred<Awaited<ReturnType<typeof consoleClient.apps.post>>>()
   api.create.mockReturnValue(created.promise)
   await screen.getByRole('button', { name: 'Create', exact: true }).click()
-  await screen.getByRole('menuitem', { name: 'Workflow' }).click()
+  await screen.getByRole('menuitem', { name: 'Workflow', exact: true }).click()
   const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
   await starter.getByRole('textbox').fill('Summarize tickets')
   await starter.getByRole('button', { name: 'Send', exact: true }).click()
@@ -383,7 +411,7 @@ it('keeps the Builder starter open on Escape while its app is being created', as
 it('closes the Builder starter and opens templates from its template entry', async () => {
   const { screen } = await setup('/apps', { features: { dify_builder_enabled: true } })
   await screen.getByRole('button', { name: 'Create', exact: true }).click()
-  await screen.getByRole('menuitem', { name: 'Workflow' }).click()
+  await screen.getByRole('menuitem', { name: 'Workflow', exact: true }).click()
   const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
   await expect.element(starter).toBeVisible()
 

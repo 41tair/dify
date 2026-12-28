@@ -9,6 +9,7 @@ export const canRunBySingle = (nodeType: BlockEnum, isChildNode: boolean) => {
     nodeType === BlockEnum.KnowledgeRetrieval ||
     nodeType === BlockEnum.KnowledgeRetrievalV2 ||
     nodeType === BlockEnum.Code ||
+    nodeType === BlockEnum.LocalFile ||
     nodeType === BlockEnum.TemplateTransform ||
     nodeType === BlockEnum.QuestionClassifier ||
     nodeType === BlockEnum.HttpRequest ||

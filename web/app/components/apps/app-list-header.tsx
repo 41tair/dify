@@ -2,6 +2,7 @@
 
 import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppListUrlQuery } from './query-params'
+import { MenuLinkItem } from '@langgenius/dify-ui/menu'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { CreateAppMenu } from '@/app/components/app/create-app-menu'
@@ -76,7 +77,7 @@ export function AppListHeader({
   onOpenTagManagement,
   showCreateButton,
 }: AppListHeaderProps) {
-  const { t } = useTranslation(['app', 'navigation'])
+  const { t } = useTranslation(['app', 'navigation', 'workflowGenerator'])
   const snippetsHref = useStudioListHref('/snippets')
   const activeStepByStepTourTaskId = useAtomValue(activeStepByStepTourTaskIdAtom)
   const activeStepByStepTourGuideIndex = useAtomValue(activeStepByStepTourGuideIndexAtom)
@@ -89,6 +90,18 @@ export function AppListHeader({
   const shouldOpenStepByStepTourCreateMenu =
     activeStudioGuide?.target === STEP_BY_STEP_TOUR_TARGETS.studioWithAppsCreate
   const createMenuProps = {
+    workflowEntry: (
+      <MenuLinkItem
+        render={<StudioListLink href="/apps/new-workflow" />}
+        className="mx-1 mt-1 min-h-8 gap-2 rounded-lg px-2 py-1 system-md-medium text-text-accent"
+      >
+        <span aria-hidden className="i-ri-sparkling-line size-4 shrink-0" />
+        {t(($) => $['workflowGenerator.title'], {
+          ns: 'workflowGenerator',
+          mode: t(($) => $['types.workflow']),
+        })}
+      </MenuLinkItem>
+    ),
     onCreateTemplate,
     onImportDSL,
     stepByStepTourControlledOpen: activeStudioGuide

@@ -55,6 +55,7 @@ from extensions.application_services.data_sources import (
     build_data_source_services,
 )
 from extensions.application_services.datasets import build_dataset_dependencies
+from extensions.application_services.desktop import build_desktop_service
 from extensions.application_services.draft_variables import DraftVariableServices, build_draft_variable_services
 from extensions.application_services.end_user_connections import (
     build_end_user_connection_oauth,
@@ -219,6 +220,7 @@ from services.conversation_variable_command_service import ConversationVariableC
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
+from services.desktop import DesktopService
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
@@ -429,6 +431,7 @@ class AppScopedEndUserServices:
 
 @dataclass(frozen=True, slots=True)
 class ApplicationServices:
+    desktop: DesktopService
     consumer: ConsumerService
     moderation: ModerationService
     annotation_commands: AnnotationCommandService
@@ -971,6 +974,7 @@ def build_application_services(
     )
 
     return ApplicationServices(
+        desktop=build_desktop_service(database_client, knowledge.retrieval),
         consumer=build_consumer_service(
             database_client=database_client,
             access=installed_apps.access,

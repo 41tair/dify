@@ -2,7 +2,8 @@ import type { PanelProps } from '@/app/components/workflow/panel'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import dynamic from 'next/dynamic'
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { memo, use, useCallback, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
@@ -21,6 +22,7 @@ import {
   difyBuilderStartRunFixAtom,
 } from '@/features/dify-builder/state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { ResultsTargetContext } from '@/features/workflow-fragments/results-context'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 
@@ -105,6 +107,7 @@ const useEvaluationHref = (appId: string) => {
 
 const WorkflowPanelOnRight = ({ appId }: { appId: string }) => {
   const evaluationHref = useEvaluationHref(appId)
+  const target = use(ResultsTargetContext)
   const difyBuilderAvailable = useAtomValue(difyBuilderAvailableAtom)
   const canStartFix = useAtomValue(difyBuilderCanStartFixAtom)
   const startRunFix = useSetAtom(difyBuilderStartRunFixAtom)
@@ -115,26 +118,27 @@ const WorkflowPanelOnRight = ({ appId }: { appId: string }) => {
   const showGlobalVariablePanel = useStore((s) => s.showGlobalVariablePanel)
   const controlMode = useStore((s) => s.controlMode)
 
+  const preview = (
+    <WorkflowPreview
+      embedded={!!target}
+      evaluationHref={evaluationHref}
+      renderFailureActions={
+        difyBuilderAvailable && !historyWorkflowData
+          ? (runId) => (
+              <BuilderFixButton disabled={!canStartFix} onClick={() => void startRunFix(runId)} />
+            )
+          : undefined
+      }
+    />
+  )
   return (
     <>
       {historyWorkflowData && !isChatflow && <Record />}
       {historyWorkflowData && isChatflow && <ChatRecord />}
       {showDebugAndPreviewPanel && isChatflow && <DebugAndPreview />}
-      {showDebugAndPreviewPanel && !isChatflow && (
-        <WorkflowPreview
-          evaluationHref={evaluationHref}
-          renderFailureActions={
-            difyBuilderAvailable && !historyWorkflowData
-              ? (runId) => (
-                  <BuilderFixButton
-                    disabled={!canStartFix}
-                    onClick={() => void startRunFix(runId)}
-                  />
-                )
-              : undefined
-          }
-        />
-      )}
+      {showDebugAndPreviewPanel &&
+        !isChatflow &&
+        (target ? createPortal(preview, target) : preview)}
       {showChatVariablePanel && isChatflow && <ChatVariablePanel />}
       {showGlobalVariablePanel && <GlobalVariablePanel />}
       {controlMode === 'comment' && <CommentsPanel />}
